@@ -69,7 +69,8 @@ export function ClippingPlaneControls({
                     size="sm"
                     onClick={() => onAxisChange(option.value)}
                     disabled={disabled}
-                    className="flex-1"
+                    aria-pressed={axis === option.value}
+                    className="h-11 flex-1"
                   >
                     <span
                       className={cn(
@@ -90,6 +91,7 @@ export function ClippingPlaneControls({
                 <span className="text-sm text-muted-foreground">{position}%</span>
               </div>
               <Slider
+                className="h-8"
                 value={[position]}
                 onValueChange={([value]) => onPositionChange(value)}
                 max={100}
@@ -118,6 +120,7 @@ export function ClippingPlaneControls({
                 onClick={() => onInvertedChange(!inverted)}
                 disabled={disabled}
                 aria-label={t('invert')}
+                aria-pressed={inverted}
               >
                 <ArrowUpDown className={cn('h-4 w-4', inverted && 'rotate-180')} />
               </Button>

@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dialog';
 import { Download, Loader2, Check, X, Printer, ChevronDown, ImageIcon, Wrench } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { downloadFile } from '@/lib/download';
 import { OptimizePanel } from './OptimizePanel';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -91,6 +92,7 @@ export function DownloadPanel({
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
   const [downloadingFile, setDownloadingFile] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState(false);
   const [showTextures, setShowTextures] = useState(false);
   const [stlConversionStatus, setStlConversionStatus] = useState<ConversionStatus>('idle');
   const [showOptimizeDialog, setShowOptimizeDialog] = useState(false);
@@ -98,20 +100,11 @@ export function DownloadPanel({
 
   const handleDownload = async (url: string, fileName: string) => {
     setDownloadingFile(fileName);
-
+    setDownloadError(false);
     try {
-      const response = await fetch(url);
-      const blob = await response.blob();
-
-      const downloadUrl = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = downloadUrl;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.URL.revokeObjectURL(downloadUrl);
+      await downloadFile(url, fileName);
     } catch (error) {
+      setDownloadError(true);
       console.error('Download failed:', error);
     } finally {
       setDownloadingFile(null);
@@ -157,7 +150,7 @@ export function DownloadPanel({
   const modelFiles =
     downloadFiles?.filter((f) => {
       const ext = f.name.split('.').pop()?.toLowerCase();
-      return ['glb', 'gltf', 'obj', 'fbx', 'stl', 'usdz'].includes(ext || '');
+      return ext !== currentFormat && ['glb', 'gltf', 'obj', 'fbx', 'stl', 'usdz'].includes(ext || '');
     }) || [];
 
   const textureFiles =
@@ -167,7 +160,7 @@ export function DownloadPanel({
     }) || [];
 
   // Get format info from translations
-  const formatKey = currentFormat as 'glb' | 'obj' | 'fbx' | 'stl' | 'usdz';
+  const formatKey = currentFormat as OutputFormat | 'gltf';
   const formatLabel = t(`format.${formatKey}.label`);
   const formatDescription = t(`format.${formatKey}.description`);
 
@@ -221,6 +214,7 @@ export function DownloadPanel({
         <CardTitle className="text-base">{t('title')}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
+        {downloadError && <p role="alert" className="text-sm text-destructive">{t('failed')}</p>}
         {/* Primary download - GLB with materials */}
         <div className="p-3 bg-primary/5 rounded-lg border border-primary/20">
           <div className="flex items-center justify-between mb-2">
@@ -245,7 +239,7 @@ export function DownloadPanel({
         </div>
 
         {/* STL conversion download - for 3D printing */}
-        {isGlbFormat && glbUrl && (
+        {isGlbFormat && glbUrl && !modelFiles.some((file) => /\.stl$/i.test(file.name)) && (
           <div className="p-3 bg-muted rounded-lg border">
             <div className="flex items-center justify-between mb-2">
               <div>
@@ -307,35 +301,33 @@ export function DownloadPanel({
         )}
 
         {/* Other model formats from Rodin (if any) */}
-        {modelFiles.length > 1 && (
+        {modelFiles.length > 0 && (
           <div>
             <p className="text-xs text-muted-foreground mb-2">{t('otherFormats')}</p>
             <div className="space-y-1">
-              {modelFiles
-                .filter((f) => !f.name.toLowerCase().endsWith(`.${currentFormat}`) && !f.name.endsWith('.stl'))
-                .map((file) => {
-                  const ext = file.name.split('.').pop()?.toLowerCase() as 'glb' | 'obj' | 'fbx' | 'stl' | 'usdz';
-                  const label = t(`format.${ext}.label`);
-                  return (
-                    <Button
-                      key={file.name}
-                      variant="ghost"
-                      onClick={() => handleDownload(file.url, file.name)}
-                      disabled={downloadingFile !== null}
-                      className="w-full justify-between h-auto py-2"
-                    >
-                      <span className="flex items-center gap-2">
-                        {downloadingFile === file.name ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <Download className="h-4 w-4" />
-                        )}
-                        {label}
-                      </span>
-                      <span className="text-xs text-muted-foreground">{file.name}</span>
-                    </Button>
-                  );
-                })}
+              {modelFiles.map((file) => {
+                const ext = file.name.split('.').pop()?.toLowerCase() as OutputFormat | 'gltf';
+                const label = t(`format.${ext}.label`);
+                return (
+                  <Button
+                    key={file.name}
+                    variant="ghost"
+                    onClick={() => handleDownload(file.url, file.name)}
+                    disabled={downloadingFile !== null}
+                    className="w-full justify-between h-auto py-2"
+                  >
+                    <span className="flex items-center gap-2">
+                      {downloadingFile === file.name ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Download className="h-4 w-4" />
+                      )}
+                      {label}
+                    </span>
+                    <span className="truncate text-xs text-muted-foreground">{file.name}</span>
+                  </Button>
+                );
+              })}
             </div>
           </div>
         )}

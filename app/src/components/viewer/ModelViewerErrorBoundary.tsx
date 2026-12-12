@@ -56,7 +56,7 @@ export class ModelViewerErrorBoundary extends Component<Props, State> {
       } = this.props;
 
       return (
-        <div className="w-full h-full min-h-[400px] rounded-lg overflow-hidden bg-muted/30 flex items-center justify-center border border-border/50">
+        <div className="w-full h-full rounded-lg overflow-auto bg-muted/30 flex items-center justify-center border border-border/50">
           <div className="text-center p-6 max-w-sm">
             <div className="bg-destructive/10 p-3 rounded-full inline-block mb-4">
               <AlertCircle className="h-8 w-8 text-destructive" />

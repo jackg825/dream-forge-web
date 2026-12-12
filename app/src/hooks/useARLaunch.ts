@@ -142,7 +142,7 @@ export function useARLaunch(options: UseARLaunchOptions): UseARLaunchReturn {
   const isARSupported = useMemo(() => {
     if (platform === 'unsupported') return false;
     if (platform === 'android' && glbUrl) return true;
-    if (platform === 'ios' && (usdzUrl || glbUrl)) return true;  // iOS can try GLB but USDZ preferred
+    if (platform === 'ios' && usdzUrl) return true;
     return false;
   }, [platform, glbUrl, usdzUrl]);
 
@@ -159,15 +159,8 @@ export function useARLaunch(options: UseARLaunchOptions): UseARLaunchReturn {
       if (platform === 'android') {
         // Android: Use Scene Viewer with GLB directly
         launchAndroidSceneViewer(glbUrl, fallbackUrl);
-      } else if (platform === 'ios') {
-        if (usdzUrl) {
-          // iOS: Use AR Quick Look with USDZ
-          launchIOSQuickLook(usdzUrl);
-        } else {
-          // iOS without USDZ: Show message that USDZ is needed
-          setError('iOS AR requires USDZ format (coming soon)');
-          console.info('iOS AR 需要 USDZ 格式，此功能即將推出');
-        }
+      } else if (platform === 'ios' && usdzUrl) {
+        launchIOSQuickLook(usdzUrl);
       }
     } catch (err) {
       console.error('Failed to launch AR:', err);

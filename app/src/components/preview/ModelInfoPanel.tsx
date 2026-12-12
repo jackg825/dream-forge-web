@@ -1,53 +1,29 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
-import { type ModelInfo, formatFileSize, formatNumber, formatDimension } from '@/lib/modelAnalysis';
+import { useLocale, useTranslations } from 'next-intl';
+import type { ModelInfo } from '@/lib/modelAnalysis';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 
-interface ModelInfoPanelProps {
-  info: ModelInfo | null;
-  loading?: boolean;
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function ModelInfoPanel({ info, loading }: ModelInfoPanelProps) {
+interface ModelInfoPanelProps {
+  info: ModelInfo;
+}
+
+export function ModelInfoPanel({ info }: ModelInfoPanelProps) {
   const t = useTranslations('modelInfo');
-
-  if (loading) {
-    return (
-      <Card>
-        <CardHeader className="pb-0">
-          <CardTitle className="text-base">{t('title')}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="animate-pulse space-y-3">
-            {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="h-4 bg-muted rounded w-3/4" />
-            ))}
-          </div>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  if (!info) {
-    return (
-      <Card>
-        <CardHeader className="pb-0">
-          <CardTitle className="text-base">{t('title')}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-muted-foreground">{t('uploadHint')}</p>
-        </CardContent>
-      </Card>
-    );
-  }
+  const locale = useLocale();
 
   const infoItems = [
     { label: t('fileName'), value: info.fileName },
     { label: t('fileSize'), value: formatFileSize(info.fileSize) },
-    { label: t('vertices'), value: formatNumber(info.vertexCount) },
-    { label: t('faces'), value: formatNumber(info.faceCount) },
+    { label: t('vertices'), value: info.vertexCount.toLocaleString(locale) },
+    { label: t('faces'), value: info.faceCount.toLocaleString(locale) },
   ];
 
   return (
@@ -71,10 +47,11 @@ export function ModelInfoPanel({ info, loading }: ModelInfoPanelProps) {
         <Separator className="mb-5 mt-3" />
         <h4 className="mb-3 text-sm font-medium">{t('dimensions')}</h4>
         <div className="grid grid-cols-3 gap-2">
-          <DimensionCard label={t('width')} value={info.boundingBox.width} color="text-red-500" />
-          <DimensionCard label={t('height')} value={info.boundingBox.height} color="text-green-500" />
-          <DimensionCard label={t('depth')} value={info.boundingBox.depth} color="text-blue-500" />
+          <DimensionCard label={t('width')} value={info.boundingBox.width} color="text-red-700 dark:text-red-300" />
+          <DimensionCard label={t('height')} value={info.boundingBox.height} color="text-green-700 dark:text-green-300" />
+          <DimensionCard label={t('depth')} value={info.boundingBox.depth} color="text-blue-700 dark:text-blue-300" />
         </div>
+        <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{t('sourceUnitsHint')}</p>
       </CardContent>
     </Card>
   );
@@ -89,11 +66,12 @@ function DimensionCard({
   value: number;
   color: string;
 }) {
+  const locale = useLocale();
   return (
-    <div className="rounded-2xl bg-muted/80 px-2 py-3 text-center">
+    <div className="min-w-0 wrap-anywhere rounded-2xl bg-muted/80 px-2 py-3 text-center">
       <div className={`text-xs ${color} font-medium`}>{label}</div>
       <div className="mt-1 text-sm font-medium tabular-nums">
-        {formatDimension(value)}
+        {value.toLocaleString(locale, { maximumSignificantDigits: 5 })}
       </div>
     </div>
   );

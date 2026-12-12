@@ -88,41 +88,26 @@ export async function signOut(): Promise<void> {
   await firebaseSignOut(auth);
 }
 
-/**
- * Get a human-readable error message from Firebase auth errors
- */
-export function getAuthErrorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    const code = (error as { code?: string }).code;
-
-    switch (code) {
-      case 'auth/email-already-in-use':
-        return 'This email is already registered. Try signing in instead.';
-      case 'auth/invalid-email':
-        return 'Please enter a valid email address.';
-      case 'auth/operation-not-allowed':
-        return 'This sign-in method is not enabled.';
-      case 'auth/weak-password':
-        return 'Password should be at least 6 characters.';
-      case 'auth/user-disabled':
-        return 'This account has been disabled.';
-      case 'auth/user-not-found':
-        return 'No account found with this email.';
-      case 'auth/wrong-password':
-        return 'Incorrect password. Please try again.';
-      case 'auth/invalid-credential':
-        return 'Invalid email or password.';
-      case 'auth/popup-closed-by-user':
-        return 'Sign-in popup was closed. Please try again.';
-      case 'auth/popup-blocked':
-        return 'Sign-in popup was blocked. Please enable popups.';
-      case 'auth/network-request-failed':
-        return 'Network error. Please check your connection.';
-      case 'auth/email-not-verified':
-        return 'Please verify your email. We sent you a new verification link.';
-      default:
-        return error.message || 'An unknown error occurred.';
-    }
+/** Localize known errors without rendering raw provider messages. */
+export function getAuthErrorKey(error: unknown): string {
+  const code = error instanceof Error && 'code' in error ? error.code : undefined;
+  switch (code) {
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+      return 'invalid-credential';
+    case 'auth/email-already-in-use':
+    case 'auth/invalid-email':
+    case 'auth/operation-not-allowed':
+    case 'auth/weak-password':
+    case 'auth/user-disabled':
+    case 'auth/invalid-credential':
+    case 'auth/popup-closed-by-user':
+    case 'auth/popup-blocked':
+    case 'auth/network-request-failed':
+    case 'auth/email-not-verified':
+    case 'auth/too-many-requests':
+      return code.slice('auth/'.length);
+    default:
+      return 'unknown';
   }
-  return 'An unknown error occurred.';
 }

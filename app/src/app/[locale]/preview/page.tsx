@@ -7,346 +7,271 @@ import { UserHeader } from '@/components/layout/headers';
 import { FileDropZone } from '@/components/preview/FileDropZone';
 import { ModelInfoPanel } from '@/components/preview/ModelInfoPanel';
 import { ClippingPlaneControls, type ClippingAxis } from '@/components/preview/ClippingPlaneControls';
-import { UnifiedViewerToolbar } from '@/components/viewer/UnifiedViewerToolbar';
+import { ViewerToolbar } from '@/components/viewer/ViewerToolbar';
+import { TranslatedModelViewerErrorBoundary } from '@/components/viewer/ModelViewerErrorBoundary';
 import { useLighting } from '@/hooks/useLighting';
-import { useModelLoader } from '@/hooks/useModelLoader';
+import { ACCEPTED_EXTENSIONS, useModelLoader } from '@/hooks/useModelLoader';
 import { useFullscreen } from '@/hooks/useFullscreen';
 import { cn } from '@/lib/utils';
+import type { PreviewCameraView, PreviewDisplayMode } from '@/lib/preview-scene';
 import { Link } from '@/i18n/navigation';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { AlertCircle, Loader2, Sparkles, RefreshCw, Minimize } from 'lucide-react';
+import { AlertCircle, Loader2, FolderOpen, ShieldCheck, ArrowRight } from 'lucide-react';
 
-// Dynamic import for PreviewViewer to avoid SSR issues with Three.js
+function ViewerLoading() {
+  const t = useTranslations('preview');
+  return (
+    <div role="status" className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
+      <Loader2 className="size-5 animate-spin" />
+      {t('loadingViewer')}
+    </div>
+  );
+}
+
 const PreviewViewer = dynamic(
   () => import('@/components/preview/PreviewViewer').then((mod) => mod.PreviewViewer),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="flex h-[420px] w-full items-center justify-center rounded-[28px] bg-muted sm:h-[560px]">
-        <div className="flex flex-col items-center">
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-          <p className="mt-2 text-sm text-muted-foreground">Loading viewer...</p>
-        </div>
-      </div>
-    ),
-  }
+  { ssr: false, loading: ViewerLoading }
 );
 
 export default function PreviewPage() {
   const t = useTranslations();
-  const { state, model, error, loadFile, reset } = useModelLoader();
+  const { model, loading, error, loadFile } = useModelLoader();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const viewerContainerRef = useRef<HTMLDivElement>(null);
   const [viewerContainer, setViewerContainer] = useState<HTMLDivElement | null>(null);
   const handleViewerContainerRef = useCallback((node: HTMLDivElement | null) => {
     viewerContainerRef.current = node;
     setViewerContainer(node);
   }, []);
-
-  // Viewer state
+  const { isFullscreen, isPseudoFullscreen, toggleFullscreen } = useFullscreen(viewerContainerRef);
   const [backgroundColor, setBackgroundColor] = useState('#1f2937');
+  const lights = useLighting();
 
-  // Lighting state
-  const {
-    lighting,
-    updateSpotlightPosition,
-    updateSpotlightIntensity,
-    updateSpotlightColor,
-    updateAmbientIntensity,
-    resetLighting,
-  } = useLighting();
-
-  // Clipping plane state
   const [clippingEnabled, setClippingEnabled] = useState(false);
   const [clippingAxis, setClippingAxis] = useState<ClippingAxis>('y');
   const [clippingPosition, setClippingPosition] = useState(50);
   const [clippingInverted, setClippingInverted] = useState(false);
-
-  // Display toggles state
   const [showGrid, setShowGrid] = useState(false);
   const [showAxes, setShowAxes] = useState(false);
   const [autoRotate, setAutoRotate] = useState(false);
+  const [cameraView, setCameraView] = useState<PreviewCameraView>('perspective');
+  const [orbiting, setOrbiting] = useState(false);
+  const [cameraResetKey, setCameraResetKey] = useState(0);
+  const [viewMode, setViewMode] = useState<PreviewDisplayMode>('textured');
   const [screenshotStatus, setScreenshotStatus] = useState<'success' | 'error' | null>(null);
 
-  // Fullscreen hook with iOS fallback
-  const {
-    isFullscreen,
-    isPseudoFullscreen,
-    toggleFullscreen,
-  } = useFullscreen(viewerContainerRef);
+  function selectCamera(view: PreviewCameraView) {
+    setAutoRotate(false);
+    setOrbiting(false);
+    setCameraView(view);
+    setCameraResetKey((key) => key + 1);
+  }
 
-  const handleFullscreen = toggleFullscreen;
-
-  const handleFileSelect = useCallback(
-    (file: File) => {
-      // Reset clipping when loading new model
-      setScreenshotStatus(null);
-      setClippingEnabled(false);
-      setClippingPosition(50);
-      setClippingInverted(false);
-      loadFile(file);
-    },
-    [loadFile]
-  );
-
-  const handleReset = useCallback(() => {
-    reset();
+  async function handleFileSelect(file: File) {
+    if (!await loadFile(file)) return;
     setScreenshotStatus(null);
     setClippingEnabled(false);
     setClippingPosition(50);
     setClippingInverted(false);
-  }, [reset]);
+    setViewMode('textured');
+    selectCamera('perspective');
+  }
 
-  const handleScreenshot = useCallback(() => {
+  function handleScreenshot() {
     try {
       const canvas = viewerContainerRef.current?.querySelector('canvas');
       if (!canvas) throw new Error('Viewer canvas is unavailable');
 
       const link = document.createElement('a');
       link.href = canvas.toDataURL('image/png');
-      link.download = `dream-forge-preview-${new Date().toISOString().replace(/[:.]/g, '-')}.png`;
-      link.style.display = 'none';
-      document.body.appendChild(link);
+      link.download = `dream-forge-preview-${Date.now()}.png`;
       link.click();
-      link.remove();
       setScreenshotStatus('success');
     } catch (error) {
       console.error('Screenshot failed:', error);
       setScreenshotStatus('error');
     }
-  }, []);
-
-  const hasModel = state === 'ready' && model;
-  const isLoading = state === 'loading';
+  }
 
   return (
     <div className="min-h-screen bg-background">
       <UserHeader />
-
-      {/* Main Content */}
-      <main className="studio-shell py-12 sm:py-16">
-        {/* Page header */}
-        <div className="mb-10 flex items-end justify-between">
+      <main className="studio-shell">
+        <div className="mb-7 flex flex-wrap items-center justify-between gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-3">
               <h1 className="studio-page-title">{t('preview.title')}</h1>
-              <Badge variant="secondary" className="gap-1">
-                {t('common.free')}
-              </Badge>
+              <Badge variant="secondary">{t('common.free')}</Badge>
             </div>
-            <p className="studio-page-subtitle">
-              {t('preview.subtitle')}
-            </p>
+            {!model && <p className="studio-page-subtitle">{t('preview.subtitle')}</p>}
           </div>
+          {model && (
+            <Button disabled={loading} variant="outline" onClick={() => fileInputRef.current?.click()}>
+              {loading ? <Loader2 className="animate-spin" /> : <FolderOpen />}
+              {t(loading ? 'preview.loadingModel' : 'preview.uploadAnotherFile')}
+            </Button>
+          )}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={ACCEPTED_EXTENSIONS}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) handleFileSelect(file);
+              event.target.value = '';
+            }}
+            className="hidden"
+          />
         </div>
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Viewer Area */}
-          <div className="space-y-5 lg:col-span-8">
-            {/* File Drop Zone (shown when no model) */}
-            {!hasModel && !isLoading && (
-              <FileDropZone onFileSelect={handleFileSelect} />
-            )}
-
-            {/* Loading State */}
-            {isLoading && (
-              <Card>
-                <CardContent className="flex h-[420px] flex-col items-center justify-center py-8 sm:h-[560px]">
-                  <Loader2 className="h-12 w-12 animate-spin text-primary mb-4" />
-                  <p className="text-base text-muted-foreground">{t('preview.loadingModel')}</p>
-                </CardContent>
-              </Card>
-            )}
-
-            {/* Error State */}
-            {state === 'error' && error && (
-              <Card className="border-destructive/50 bg-destructive/5">
-                <CardContent className="flex items-start gap-3 py-4">
-                  <AlertCircle className="h-5 w-5 text-destructive mt-0.5 flex-shrink-0" />
-                  <div className="flex-1">
-                    <h3 className="text-sm font-medium text-destructive">
-                      {t('preview.failedToLoad')}
-                    </h3>
-                    <p className="mt-1 text-sm text-destructive/80">{error}</p>
-                    <Button
-                      variant="link"
-                      onClick={handleReset}
-                      className="h-auto p-0 mt-2 text-destructive hover:text-destructive/80"
-                    >
-                      <RefreshCw className="h-3 w-3 mr-1" />
-                      {t('preview.tryAnotherFile')}
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-
-            {/* 3D Viewer */}
-            {hasModel && (
-              <Card className={cn(
-                'overflow-hidden py-0',
-                isPseudoFullscreen && 'pseudo-fullscreen pseudo-fullscreen-safe pseudo-fullscreen-animate border-0 rounded-none'
-              )}>
-                {/* Pseudo-fullscreen backdrop (iOS) */}
-                {isPseudoFullscreen && (
-                  <div
-                    className="pseudo-fullscreen-backdrop"
-                    onClick={toggleFullscreen}
-                  />
-                )}
-
-                <div
-                  ref={handleViewerContainerRef}
-                  className={cn(
-                    'relative',
-                    isPseudoFullscreen ? 'h-full' : 'h-[420px] sm:h-[560px]'
-                  )}
-                >
-                  {/* Close button for pseudo-fullscreen (iOS) */}
-                  {isPseudoFullscreen && (
-                    <button
-                      onClick={toggleFullscreen}
-                      aria-label={t('controls.exitFullscreen')}
-                      className="absolute top-4 right-4 z-[10000] p-2.5 rounded-full
-                                 bg-black/60 hover:bg-black/80 transition-colors
-                                 text-white/80 hover:text-white"
-                      style={{
-                        marginTop: 'env(safe-area-inset-top, 0)',
-                        marginRight: 'env(safe-area-inset-right, 0)',
-                      }}
-                    >
-                      <Minimize className="w-5 h-5" />
-                    </button>
-                  )}
-
-                  <PreviewViewer
-                    geometry={model.geometry}
-                    group={model.group}
-                    backgroundColor={backgroundColor}
-                    clippingEnabled={clippingEnabled}
-                    clippingAxis={clippingAxis}
-                    clippingPosition={clippingPosition}
-                    clippingInverted={clippingInverted}
-                    boundingBox={model.info?.boundingBox}
-                    autoOrient={true}
-                    lighting={lighting}
-                    showGrid={showGrid}
-                    showAxes={showAxes}
-                    autoRotate={autoRotate}
-                  />
-                  {/* Floating Toolbar */}
-                  <UnifiedViewerToolbar
-                    backgroundColor={backgroundColor}
-                    onBackgroundChange={setBackgroundColor}
-                    lighting={lighting}
-                    onSpotlightPositionChange={updateSpotlightPosition}
-                    onSpotlightIntensityChange={updateSpotlightIntensity}
-                    onSpotlightColorChange={updateSpotlightColor}
-                    onAmbientIntensityChange={updateAmbientIntensity}
-                    onLightingReset={resetLighting}
-                    showLightingControls={true}
-                    showViewMode={false}
-                    showDisplayToggles={true}
-                    showGrid={showGrid}
-                    onShowGridChange={setShowGrid}
-                    showAxes={showAxes}
-                    onShowAxesChange={setShowAxes}
-                    autoRotate={autoRotate}
-                    onAutoRotateChange={setAutoRotate}
-                    isFullscreen={isFullscreen}
-                    onFullscreen={handleFullscreen}
-                    onScreenshot={handleScreenshot}
-                    onReset={handleReset}
-                    portalContainer={viewerContainer}
-                  />
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          <div className="min-w-0 space-y-4 lg:col-span-8">
+            {error && (
+              <div role="alert" className="flex items-start gap-3 rounded-2xl bg-destructive/5 p-4 text-sm text-destructive">
+                <AlertCircle className="size-5 shrink-0" />
+                <div>
+                  <h2 className="font-semibold">{t('preview.failedToLoad')}</h2>
+                  <p className="mt-1">{error}</p>
                 </div>
+              </div>
+            )}
+            {loading && !model && (
+              <Card role="status" className="min-h-80 items-center justify-center sm:min-h-110">
+                <Loader2 className="size-9 animate-spin text-primary" />
+                <p>{t('preview.loadingModel')}</p>
               </Card>
             )}
-
-            {screenshotStatus && (
-              <p
-                className={screenshotStatus === 'success' ? 'text-sm text-green-700 dark:text-green-400' : 'text-sm text-destructive'}
-                role={screenshotStatus === 'error' ? 'alert' : 'status'}
-              >
-                {t(`preview.screenshot.${screenshotStatus}`)}
+            {!model && !loading && <FileDropZone onFileSelect={handleFileSelect} />}
+            {!model && (
+              <p className="flex items-start gap-2 text-sm leading-relaxed text-muted-foreground">
+                <ShieldCheck className="mt-0.5 size-5 shrink-0" />
+                {t('preview.localFileHint')}
               </p>
             )}
-
-            {/* Upload another file hint */}
-            {hasModel && (
-              <div className="text-center">
-                <Button
-                  variant="link"
-                  onClick={() => document.getElementById('hidden-file-input')?.click()}
-                  className="gap-1"
+            {model && (
+              <div
+                ref={handleViewerContainerRef}
+                className={cn(
+                  'flex flex-col overflow-hidden rounded-3xl border bg-card',
+                  isPseudoFullscreen && 'pseudo-fullscreen pseudo-fullscreen-safe',
+                )}
+              >
+                <div
+                  className="flex shrink-0 flex-wrap justify-center gap-1 p-1.5"
+                  role="group"
+                  aria-label={t('preview.cameraViews.title')}
                 >
-                  <RefreshCw className="h-3 w-3" />
-                  {t('preview.uploadAnotherFile')}
-                </Button>
-                <input
-                  id="hidden-file-input"
-                  type="file"
-                  accept=".stl,.obj,.glb,.gltf"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) handleFileSelect(file);
-                    e.target.value = '';
+                  {(['perspective', 'front', 'back', 'left', 'right', 'top'] as const).map((view) => (
+                    <Button
+                      key={view}
+                      size="sm"
+                      variant="ghost"
+                      className="h-11 min-w-11 flex-1 rounded-xl px-1 text-xs aria-pressed:bg-primary/10 aria-pressed:text-primary sm:text-sm"
+                      aria-pressed={!autoRotate && !orbiting && cameraView === view}
+                      onClick={() => selectCamera(view)}
+                    >
+                      {t(`preview.cameraViews.${view}`)}
+                    </Button>
+                  ))}
+                </div>
+                <div className={isFullscreen ? 'min-h-0 flex-1' : 'h-[clamp(300px,50dvh,500px)]'}>
+                  <TranslatedModelViewerErrorBoundary key={model.info.fileName}>
+                    <PreviewViewer
+                      geometry={model.geometry}
+                      group={model.group}
+                      backgroundColor={backgroundColor}
+                      clippingEnabled={clippingEnabled}
+                      clippingAxis={clippingAxis}
+                      clippingPosition={clippingPosition}
+                      clippingInverted={clippingInverted}
+                      cameraView={cameraView}
+                      onOrbitStart={() => setOrbiting(true)}
+                      cameraResetKey={cameraResetKey}
+                      viewMode={viewMode}
+                      lighting={lights.lighting}
+                      showGrid={showGrid}
+                      showAxes={showAxes}
+                      autoRotate={autoRotate}
+                    />
+                  </TranslatedModelViewerErrorBoundary>
+                </div>
+                <ViewerToolbar
+                  backgroundColor={backgroundColor}
+                  onBackgroundChange={setBackgroundColor}
+                  lights={lights}
+                  docked
+                  viewMode={viewMode}
+                  onViewModeChange={setViewMode}
+                  originalAppearance
+                  hasTextures
+                  showGrid={showGrid}
+                  onShowGridChange={setShowGrid}
+                  showAxes={showAxes}
+                  onShowAxesChange={setShowAxes}
+                  autoRotate={autoRotate}
+                  onAutoRotateChange={(rotate) => {
+                    setAutoRotate(rotate);
+                    if (rotate) setOrbiting(true);
                   }}
-                  className="hidden"
+                  isFullscreen={isFullscreen}
+                  onFullscreen={toggleFullscreen}
+                  onScreenshot={handleScreenshot}
+                  onReset={() => selectCamera('perspective')}
+                  portalContainer={viewerContainer}
                 />
+                {screenshotStatus && (
+                  <p
+                    className={cn('px-5 py-2 text-sm', screenshotStatus === 'error' && 'text-destructive')}
+                    role={screenshotStatus === 'error' ? 'alert' : 'status'}
+                  >
+                    {t(`preview.screenshot.${screenshotStatus}`)}
+                  </p>
+                )}
               </div>
             )}
           </div>
 
-          {/* Sidebar */}
-          <div className="space-y-5 lg:col-span-4">
-            {/* Model Info */}
-            <ModelInfoPanel info={model?.info ?? null} loading={isLoading} />
-
-            {/* Clipping Plane Controls */}
-            <ClippingPlaneControls
-              enabled={clippingEnabled}
-              onEnabledChange={setClippingEnabled}
-              axis={clippingAxis}
-              onAxisChange={setClippingAxis}
-              position={clippingPosition}
-              onPositionChange={setClippingPosition}
-              inverted={clippingInverted}
-              onInvertedChange={setClippingInverted}
-              disabled={!hasModel}
-            />
-
-            {/* Tips */}
-            <Card className="border-0 bg-muted/70 shadow-none">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm">{t('preview.tips.title')}</CardTitle>
+          <div className="min-w-0 space-y-5 lg:col-span-4">
+            {model && (
+              <>
+                <ClippingPlaneControls
+                  enabled={clippingEnabled}
+                  onEnabledChange={setClippingEnabled}
+                  axis={clippingAxis}
+                  onAxisChange={setClippingAxis}
+                  position={clippingPosition}
+                  onPositionChange={setClippingPosition}
+                  inverted={clippingInverted}
+                  onInvertedChange={setClippingInverted}
+                />
+                <ModelInfoPanel info={model.info} />
+              </>
+            )}
+            <Card>
+              <CardHeader>
+                <CardTitle>{t('preview.tips.title')}</CardTitle>
               </CardHeader>
               <CardContent>
-                <ul className="space-y-2 text-sm leading-relaxed text-muted-foreground">
-                  <li>• {t('preview.tips.rotate')}</li>
-                  <li>• {t('preview.tips.zoom')}</li>
-                  <li>• {t('preview.tips.pan')}</li>
-                  <li>• {t('preview.tips.clipping')}</li>
+                <ul className="list-disc space-y-2 ps-4 text-sm leading-relaxed text-muted-foreground marker:text-primary">
+                  {(['rotate', 'zoom', 'pan', 'touch', 'clipping'] as const).map((tip) => (
+                    <li key={tip}>{t(`preview.tips.${tip}`)}</li>
+                  ))}
                 </ul>
               </CardContent>
             </Card>
-
-            {/* CTA to main app */}
-            <Card className="border-0 bg-[#1d1d1f] text-white dark:bg-[#29292b]">
-              <CardContent className="pt-1">
-                <h3 className="mb-3 flex items-center gap-2 text-xl font-semibold tracking-tight">
-                  <Sparkles className="h-4 w-4" />
-                  {t('preview.cta.title')}
-                </h3>
-                <p className="text-sm leading-relaxed text-white/65 mb-6">
-                  {t('preview.cta.description')}
-                </p>
-                <Button asChild>
-                  <Link href="/generate">{t('preview.cta.button')}</Link>
-                </Button>
-              </CardContent>
-            </Card>
+            {!model && (
+              <Card className="bg-foreground text-background">
+                <CardContent>
+                  <h2 className="mb-3 text-xl font-semibold tracking-tight">{t('preview.cta.title')}</h2>
+                  <p className="mb-5 text-sm leading-relaxed opacity-80">{t('preview.cta.description')}</p>
+                  <Button asChild>
+                    <Link href="/generate">{t('preview.cta.button')} <ArrowRight /></Link>
+                  </Button>
+                </CardContent>
+              </Card>
+            )}
           </div>
         </div>
       </main>

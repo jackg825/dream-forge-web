@@ -1,9 +1,26 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useEffect } from 'react';
+import { useThree } from '@react-three/fiber';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import * as THREE from 'three';
 import type { LightingState } from '@/types/lighting';
 import { DEFAULT_LIGHTING } from '@/types/lighting';
+
+function installStudioLighting(gl: THREE.WebGLRenderer, scene: THREE.Scene) {
+  // Procedural studio reflections keep the viewer independent of a remote HDR file.
+  const room = new RoomEnvironment();
+  const generator = new THREE.PMREMGenerator(gl);
+  const map = generator.fromScene(room, 0.04, 0.1, 100, { size: 128 });
+  room.dispose();
+  generator.dispose();
+  const previous = scene.environment;
+  scene.environment = map.texture;
+  return () => {
+    scene.environment = previous;
+    map.dispose();
+  };
+}
 
 interface SceneLightingProps {
   /** Lighting configuration state */
@@ -36,6 +53,9 @@ export function SceneLighting({
   castShadow = true,
   shadowMapSize = 1024,
 }: SceneLightingProps) {
+  const { gl, scene } = useThree();
+  useEffect(() => installStudioLighting(gl, scene), [gl, scene]);
+
   // Memoize position array to avoid creating new arrays on every render
   const spotlightPosition = useMemo<[number, number, number]>(
     () => [

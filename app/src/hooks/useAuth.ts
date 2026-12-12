@@ -11,7 +11,7 @@ import {
   signInWithEmail,
   signUpWithEmail,
   signOut,
-  getAuthErrorMessage,
+  getAuthErrorKey,
 } from '@/lib/auth';
 import type { User } from '@/types';
 
@@ -46,10 +46,8 @@ export function useAuth(): UseAuthReturn {
 
     const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
       setFirebaseUser(fbUser);
-      if (!fbUser) {
-        setUser(null);
-        setLoading(false);
-      }
+      setUser((current) => current?.uid === fbUser?.uid ? current : null);
+      setLoading(!!fbUser);
     });
 
     return () => unsubscribe();
@@ -142,6 +140,7 @@ export function useAuth(): UseAuthReturn {
       },
       (err) => {
         console.error('Error fetching user document:', err);
+        setError('profile');
         setLoading(false);
       }
     );
@@ -159,7 +158,7 @@ export function useAuth(): UseAuthReturn {
     try {
       await signInWithGoogle();
     } catch (err) {
-      setError(getAuthErrorMessage(err));
+      setError(getAuthErrorKey(err));
       setLoading(false);
     }
   }, []);
@@ -170,7 +169,7 @@ export function useAuth(): UseAuthReturn {
     try {
       await signInWithEmail(email, password);
     } catch (err) {
-      setError(getAuthErrorMessage(err));
+      setError(getAuthErrorKey(err));
       setLoading(false);
     }
   }, []);
@@ -183,7 +182,7 @@ export function useAuth(): UseAuthReturn {
         await signUpWithEmail(email, password, displayName);
         return true;
       } catch (err) {
-        setError(getAuthErrorMessage(err));
+        setError(getAuthErrorKey(err));
         setLoading(false);
         return false;
       }
@@ -196,7 +195,7 @@ export function useAuth(): UseAuthReturn {
     try {
       await signOut();
     } catch (err) {
-      setError(getAuthErrorMessage(err));
+      setError(getAuthErrorKey(err));
     }
   }, []);
 
