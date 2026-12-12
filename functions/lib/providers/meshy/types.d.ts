@@ -3,7 +3,7 @@
  *
  * Based on: https://docs.meshy.ai/en/api/image-to-3d
  */
-export type MeshyModel = 'meshy-4' | 'meshy-5' | 'latest';
+export type MeshyModel = 'meshy-6-lite' | 'latest';
 export type MeshyTopology = 'quad' | 'triangle';
 export type MeshySymmetryMode = 'off' | 'auto' | 'on';
 export type MeshyStatus = 'PENDING' | 'IN_PROGRESS' | 'SUCCEEDED' | 'FAILED' | 'CANCELED';

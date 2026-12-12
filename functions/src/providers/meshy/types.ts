@@ -5,7 +5,7 @@
  */
 
 // Meshy AI model versions
-export type MeshyModel = 'meshy-4' | 'meshy-5' | 'latest';
+export type MeshyModel = 'meshy-6-lite' | 'latest';
 
 // Mesh topology options
 export type MeshyTopology = 'quad' | 'triangle';
@@ -22,7 +22,7 @@ export type MeshyStatus = 'PENDING' | 'IN_PROGRESS' | 'SUCCEEDED' | 'FAILED' | '
  */
 export interface MeshyImageTo3DRequest {
   image_url: string;              // URL or base64 data URI
-  ai_model?: MeshyModel;          // Default: 'latest' (meshy-6)
+  ai_model?: MeshyModel;          // Default: 'latest'
   topology?: MeshyTopology;       // Default: 'triangle'
   target_polycount?: number;      // 100-300,000, default 30,000
   symmetry_mode?: MeshySymmetryMode;
@@ -39,7 +39,7 @@ export interface MeshyImageTo3DRequest {
  */
 export interface MeshyMultiImageTo3DRequest {
   image_urls: string[];           // 1-4 images
-  ai_model?: MeshyModel;          // meshy-5 for mesh generation
+  ai_model?: MeshyModel;
   topology?: MeshyTopology;
   target_polycount?: number;
   should_remesh?: boolean;

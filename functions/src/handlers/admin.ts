@@ -15,7 +15,7 @@ import { TripoProvider } from '../providers/tripo/client';
 import { HunyuanProvider } from '../providers/hunyuan/client';
 import { ProviderFactory } from '../providers/factory';
 import { createMultiViewGenerator } from '../gemini/multi-view-generator';
-import type { GeminiImageModel } from '../gemini/multi-view-generator';
+import { DEFAULT_MODE } from '../gemini/mode-configs';
 import { getSignedUrlForReference, uploadBase64, uploadBuffer } from '../storage';
 import {
   assertUserStorageReference,
@@ -1133,6 +1133,9 @@ export const adminRegeneratePipelineImage = functions
     if (!validMeshAngles.includes(angle as PipelineMeshAngle)) {
       throw new functions.https.HttpsError('invalid-argument', 'Invalid mesh angle');
     }
+    if (hint !== undefined && (typeof hint !== 'string' || hint.length > 100)) {
+      throw new functions.https.HttpsError('invalid-argument', 'Regeneration hint must be a string of at most 100 characters');
+    }
 
     // Get pipeline (no ownership check - admin can access any pipeline)
     const pipelineRef = db.collection('pipelines').doc(pipelineId);
@@ -1154,25 +1157,23 @@ export const adminRegeneratePipelineImage = functions
       );
 
       // Generate view using pipeline's settings
-      const modeId = pipeline.generationMode || 'simplified-texture';
-      const geminiModel = (pipeline.settings?.geminiModel || 'gemini-2.5-flash') as GeminiImageModel;
-      const generator = createMultiViewGenerator(modeId, pipeline.userDescription, pipeline.imageAnalysis, geminiModel);
+      const generator = createMultiViewGenerator(
+        pipeline.generationMode || DEFAULT_MODE,
+        pipeline.userDescription,
+        pipeline.imageAnalysis,
+        pipeline.settings?.geminiModel,
+        pipeline.settings?.selectedStyle,
+        { colorCount: pipeline.settings?.colorCount }
+      );
       const now = admin.firestore.FieldValue.serverTimestamp();
-
-      // Only mesh views can be regenerated
-      if (viewType !== 'mesh') {
-        throw new functions.https.HttpsError(
-          'invalid-argument',
-          'Texture view regeneration is not supported. Only mesh views can be regenerated.'
-        );
-      }
 
       const previousUrl = pipeline.meshImages[angle as PipelineMeshAngle]?.url;
 
       const view = await generator.generateMeshView(base64, mimeType, angle as PipelineMeshAngle, hint);
       const ext = getExtensionFromMimeType(view.mimeType);
-      // Store in preview/ subdirectory
-      const storagePath = `pipelines/${pipeline.userId}/${pipelineId}/preview/mesh_${angle}.${ext}`;
+      // Confirmed views keep pointing at their original object. Never overwrite it with a new preview.
+      const previewId = db.collection('_claimTokens').doc().id;
+      const storagePath = `pipelines/${pipeline.userId}/${pipelineId}/preview/${previewId}/mesh_${angle}.${ext}`;
       const url = await uploadImageToStorage(view.imageBase64, view.mimeType, storagePath);
 
       const processedImage: PipelineProcessedImage = {
@@ -1535,7 +1536,11 @@ export const adminConfirmPreview = functions
 
     let confirmedField: string = targetField;
 
-    if (targetField === 'meshImages' && angle) {
+    if (targetField === 'meshImages' && angle && ['front', 'back', 'left', 'right'].includes(angle)) {
+      if (pipeline.status === 'generating-images' || pipeline.status === 'generating-mesh' ||
+          (pipeline.regenerationClaim && pipeline.regenerationClaim.expiresAt.toMillis() > Date.now())) {
+        throw new functions.https.HttpsError('failed-precondition', 'Wait for the current generation to finish');
+      }
       const previewImage = preview.meshImages?.[angle as PipelineMeshAngle];
       if (!previewImage) {
         throw new functions.https.HttpsError('failed-precondition', `No preview for meshImages.${angle}`);
@@ -1560,9 +1565,11 @@ export const adminConfirmPreview = functions
       updates['adminPreview.taskId'] = admin.firestore.FieldValue.delete();
       updates['adminPreview.taskStatus'] = admin.firestore.FieldValue.delete();
       updates['adminPreview.provider'] = admin.firestore.FieldValue.delete();
+    } else {
+      throw new functions.https.HttpsError('invalid-argument', 'Invalid preview selection');
     }
 
-    await pipelineRef.update(updates);
+    await pipelineRef.update(updates, { lastUpdateTime: pipelineDoc.updateTime });
 
     // Add audit trail
     await addAdminAction(pipelineRef, {

@@ -95,7 +95,7 @@ function getStylePromptBlockForMesh(selectedStyle, colorCount) {
 
 **Feature Emphasis**: ${features}
 
-Render in cel-shaded style with approximately ${colorCount || 7} distinct, high-contrast solid colors. No gradients, no soft shadows - just clean blocks of flat color. Each color zone has crisp, pixel-sharp edges.
+${style.id === 'none' ? 'Preserve natural details.' : 'Render in cel-shaded style.'} Use ${colorCount || 7} distinct solid colors.
 
 === END FIGURE STYLE ===`;
 }
@@ -285,12 +285,10 @@ This image will be used for photogrammetry-based 3D model reconstruction.
 }
 /**
  * Build the narrative subject context from image analysis
- * Prioritizes promptDescription for better image generation results
+ * Keep user edits ahead of the original generated description.
  */
 function buildNarrativeContext(userDescription, imageAnalysis) {
-    // If we have a prompt description from analysis, use it as the primary narrative
-    // This follows Gemini's best practice: "describe the scene, don't just list keywords"
-    if (imageAnalysis?.promptDescription) {
+    if (!userDescription && imageAnalysis?.promptDescription) {
         const styleContext = imageAnalysis.styleHints?.length
             ? ` Style hints: ${imageAnalysis.styleHints.join(', ')}.`
             : '';
@@ -365,13 +363,14 @@ function getMeshPrompt(mode, angle, userDescription, hint, imageAnalysis, select
     const cameraBlock = buildViewDirectionBlock(angle);
     const subjectBlock = buildNarrativeContext(userDescription, imageAnalysis);
     const backgroundBlock = buildBackgroundIsolationBlock();
-    const printOptBlock = build3DPrintOptimizationBlock(mode.mesh.simplified);
+    const simplified = mode.mesh.simplified || selectedStyle !== undefined;
+    const printOptBlock = build3DPrintOptimizationBlock(simplified);
     const styleBlock = getStylePromptBlockForMesh(selectedStyle, mode.mesh.colorCount);
     // Build regeneration hint if provided
     const hintBlock = hint
         ? `\n=== USER ADJUSTMENT ===\nThe user requests: "${hint}"\nApply this adjustment while maintaining the correct viewing angle and all other requirements.\n=== END USER ADJUSTMENT ===\n`
         : '';
-    if (mode.mesh.simplified) {
+    if (simplified) {
         // Simplified mode: use selected figure style
         return `${cameraBlock}
 ${subjectBlock}

@@ -21,24 +21,14 @@ import {
   getMeshPrompt,
 } from './mode-configs';
 import { type StyleId, getStyleConfig } from '../config/styles';
+import {
+  type GeminiImageModel, type GenerationColors, DEFAULT_GEMINI_MODEL,
+  resolveGeminiImageModel, resolveGenerationColors, buildGenerationColorPrompt,
+  assertSupportedReferenceAngle,
+} from './generation-options';
+export type { GeminiImageModel } from './generation-options';
 
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
-
-// Gemini model for image generation
-// Supports both short names (legacy) and full names (frontend)
-export type GeminiImageModel =
-  | 'gemini-2.5-flash'           // Legacy short name
-  | 'gemini-2.5-flash-image'     // Full name from frontend
-  | 'gemini-3-pro-image-preview'; // Premium model
-
-// Maps model keys to actual Gemini API model IDs
-const GEMINI_MODEL_IDS: Record<GeminiImageModel, string> = {
-  'gemini-2.5-flash': 'gemini-2.5-flash-image',           // Legacy -> same API model
-  'gemini-2.5-flash-image': 'gemini-2.5-flash-image',     // Direct mapping
-  'gemini-3-pro-image-preview': 'gemini-2.5-flash-image', // TODO: Update when Pro image model available
-};
-
-const DEFAULT_GEMINI_MODEL: GeminiImageModel = 'gemini-2.5-flash-image';
 
 // Minimum delay between sequential API calls to avoid rate limiting
 const MIN_DELAY_BETWEEN_CALLS_MS = 500;
@@ -122,7 +112,7 @@ function analyzeGeminiResponse(response: GeminiResponse): GeminiResponseAnalysis
       .map((r) => `${r.category}: ${r.probability}`);
   }
 
-  const parts = candidate.content?.parts || [];
+  const parts = candidate.content?.parts?.filter((part) => !part.thought) || [];
   const imagePart = parts.find((p) => p.inlineData?.data);
   result.hasImage = !!imagePart;
 
@@ -145,7 +135,7 @@ function extractColorPalette(text: string | null, expectedCount: number): string
   if (colorsMatch) {
     const colors = colorsMatch[1].match(/#[0-9A-Fa-f]{6}/gi);
     if (colors && colors.length > 0) {
-      return colors.map((c) => c.toUpperCase());
+      return colors.map((c) => c.toUpperCase()).slice(0, expectedCount);
     }
   }
 
@@ -161,7 +151,7 @@ function extractColorPalette(text: string | null, expectedCount: number): string
 
 /**
  * Multi-View Generator class
- * Generates 6 images from a reference image for 3D model generation
+ * Generates four views from a reference image for 3D model generation
  *
  * Supports different generation modes for A/B testing
  */
@@ -172,6 +162,7 @@ export class MultiViewGenerator {
   private imageAnalysis?: ImageAnalysisResult | null;  // Full image analysis for feature extraction
   private geminiModel: GeminiImageModel;  // Selected Gemini model for image generation
   private selectedStyle?: StyleId;  // User-selected figure style
+  private colors: Required<GenerationColors>;
 
   constructor(
     apiKey: string,
@@ -179,14 +170,17 @@ export class MultiViewGenerator {
     userDescription?: string | null,
     imageAnalysis?: ImageAnalysisResult | null,
     geminiModel: GeminiImageModel = DEFAULT_GEMINI_MODEL,
-    selectedStyle?: StyleId
+    selectedStyle?: StyleId,
+    colors: GenerationColors = {}
   ) {
     this.apiKey = apiKey;
-    this.modeConfig = getMode(modeId);
+    const mode = getMode(modeId);
     this.userDescription = userDescription;
     this.imageAnalysis = imageAnalysis;
     this.geminiModel = geminiModel;
     this.selectedStyle = selectedStyle;
+    this.colors = resolveGenerationColors({ ...colors, colorPalette: colors.colorPalette ?? imageAnalysis?.colorPalette });
+    this.modeConfig = { ...mode, mesh: { ...mode.mesh, colorCount: this.colors.colorCount } };
   }
 
   /**
@@ -208,7 +202,7 @@ export class MultiViewGenerator {
     mimeType: string
   ): Promise<MultiViewGenerationResult> {
     functions.logger.info('Starting multi-view generation', {
-      model: GEMINI_MODEL_IDS[this.geminiModel],
+      model: resolveGeminiImageModel(this.geminiModel),
       geminiModel: this.geminiModel,
       mode: this.modeConfig.id,
       modeName: this.modeConfig.name,
@@ -287,7 +281,7 @@ export class MultiViewGenerator {
     return {
       byView: byView as Record<PipelineMeshAngle, string[]>,
       unified: sortedColors,
-      dominantColors: sortedColors.slice(0, 7),  // Top 7 colors
+      dominantColors: sortedColors.slice(0, this.colors.colorCount),
     };
   }
 
@@ -313,7 +307,7 @@ export class MultiViewGenerator {
     const meshAngles: PipelineMeshAngle[] = ['front', 'back', 'left', 'right'];
 
     functions.logger.info('Starting parallel multi-view generation', {
-      model: GEMINI_MODEL_IDS[this.geminiModel],
+      model: resolveGeminiImageModel(this.geminiModel),
       geminiModel: this.geminiModel,
       mode: this.modeConfig.id,
       modeName: this.modeConfig.name,
@@ -437,19 +431,20 @@ export class MultiViewGenerator {
     referenceColorPalette: string[],
     onProgress?: ViewProgressCallback
   ): Promise<Partial<Record<PipelineMeshAngle, GeneratedViewResult>>> {
+    assertSupportedReferenceAngle(sourceAngle);
     // Determine which angles to generate (all except sourceAngle)
     const allAngles: PipelineMeshAngle[] = ['front', 'back', 'left', 'right'];
     const targetAngles = allAngles.filter((a) => a !== sourceAngle);
 
     functions.logger.info('Starting views from styled reference', {
-      model: GEMINI_MODEL_IDS[this.geminiModel],
+      model: resolveGeminiImageModel(this.geminiModel),
       sourceAngle,
       targetAngles,
       colorPaletteCount: referenceColorPalette.length,
       selectedStyle: this.selectedStyle,
     });
 
-    // Staggered parallel generation
+    // Settle outstanding progress updates before a failed attempt can be retried.
     let completed = 0;
     const promises = targetAngles.map((angle, index) =>
       this.generateViewFromReferenceWithDelay(
@@ -468,12 +463,11 @@ export class MultiViewGenerator {
       })
     );
 
-    const results = await Promise.all(promises);
-
-    // Build result record
+    const results = await Promise.allSettled(promises);
     const views: Partial<Record<PipelineMeshAngle, GeneratedViewResult>> = {};
-    for (const { angle, result } of results) {
-      views[angle] = result;
+    for (const outcome of results) {
+      if (outcome.status === 'rejected') throw outcome.reason;
+      views[outcome.value.angle] = outcome.value.result;
     }
 
     functions.logger.info('Views from styled reference complete', {
@@ -506,13 +500,12 @@ export class MultiViewGenerator {
       delayMs,
     });
 
-    const prompt = this.buildFromReferencePrompt(sourceAngle, targetAngle, referenceColorPalette);
-    return this.generateSingleView(
+    return this.generateSingleViewFromReference(
       styledReferenceBase64,
       mimeType,
-      prompt,
-      true, // Always extract colors for consistency
-      7
+      sourceAngle,
+      targetAngle,
+      referenceColorPalette
     );
   }
 
@@ -534,13 +527,17 @@ export class MultiViewGenerator {
     referenceColorPalette: string[],
     hint?: string
   ): Promise<GeneratedViewResult> {
-    const prompt = this.buildFromReferencePrompt(sourceAngle, targetAngle, referenceColorPalette, hint);
+    const colors = this.colors.colorPalette.length || !referenceColorPalette.length
+      ? this.colors
+      : resolveGenerationColors({ colorPalette: referenceColorPalette });
+    const prompt = this.buildFromReferencePrompt(sourceAngle, targetAngle, colors.colorCount, hint);
     return this.generateSingleView(
       styledReferenceBase64,
       mimeType,
       prompt,
       true,
-      7
+      colors.colorCount,
+      colors
     );
   }
 
@@ -555,20 +552,16 @@ export class MultiViewGenerator {
   private buildFromReferencePrompt(
     sourceAngle: ViewAngle,
     targetAngle: PipelineMeshAngle,
-    referenceColorPalette: string[],
+    colorCount: number,
     hint?: string
   ): string {
+    assertSupportedReferenceAngle(sourceAngle);
     const styleConfig = this.selectedStyle ? getStyleConfig(this.selectedStyle) : null;
     const styleName = styleConfig?.name || 'styled';
 
     // Get view info for target angle
     const targetInfo = this.getAngleInfo(targetAngle);
-    const sourceInfo = this.getAngleInfo(sourceAngle as PipelineMeshAngle);
-
-    // Build color reference block
-    const colorBlock = referenceColorPalette.length > 0
-      ? `\nREFERENCE COLORS (use EXACTLY these colors):\n${referenceColorPalette.join(', ')}\n`
-      : '';
+    const sourceInfo = this.getAngleInfo(sourceAngle);
 
     // Build hint block if provided
     const hintBlock = hint
@@ -582,17 +575,13 @@ export class MultiViewGenerator {
 The reference image shows a ${styleName} figure from the ${sourceAngle.toUpperCase()} view.
 You must generate the ${targetAngle.toUpperCase()} view of the EXACT SAME figure.
 
-DO NOT CHANGE:
+Preserve these details except for the requested adjustment:
 - The overall style or proportions
 - The color palette (use exactly the same colors)
 - Any distinctive features or accessories
 - The level of detail or simplification
 
-ONLY CHANGE:
-- The camera angle: rotate from ${sourceAngle} (${sourceInfo.degrees}°) to ${targetAngle} (${targetInfo.degrees}°)
-
 === END STYLE CONSISTENCY ===
-${colorBlock}
 === CAMERA POSITION ===
 
 **SOURCE VIEW**: ${sourceAngle.toUpperCase()} (${sourceInfo.degrees}° - this is the reference image)
@@ -616,7 +605,7 @@ ${hintBlock}
 === END REQUIREMENTS ===
 
 After generating the image, output the colors used:
-COLORS: #RRGGBB, #RRGGBB, #RRGGBB, #RRGGBB, #RRGGBB, #RRGGBB, #RRGGBB
+COLORS: List the ${colorCount} subject colors as comma-separated HEX codes.
 
 Generate the ${targetAngle.toUpperCase()} view now.`;
   }
@@ -659,13 +648,15 @@ Generate the ${targetAngle.toUpperCase()} view now.`;
     mimeType: string,
     prompt: string,
     extractColors: boolean,
-    expectedColorCount: number
+    expectedColorCount: number,
+    colors = this.colors
   ): Promise<GeneratedViewResult> {
-    const modelId = GEMINI_MODEL_IDS[this.geminiModel];
+    const modelId = resolveGeminiImageModel(this.geminiModel);
+    prompt = `${prompt}\n\n${buildGenerationColorPrompt(colors)}`;
 
-    // Build generation config for Flash model
     const generationConfig: Record<string, unknown> = {
       responseModalities: ['TEXT', 'IMAGE'],
+      imageConfig: { aspectRatio: '1:1' },
     };
 
     const response = await axios.post<GeminiResponse>(
@@ -748,7 +739,7 @@ Generate the ${targetAngle.toUpperCase()} view now.`;
     // Extract image data
     const candidates = response.data.candidates!;
     const parts = candidates[0].content?.parts || [];
-    const imagePart = parts.find((p) => p.inlineData?.data)!;
+    const imagePart = parts.find((p) => !p.thought && p.inlineData?.data)!;
 
     const responseMimeType = imagePart.inlineData!.mimeType;
     const validMimeTypes = ['image/png', 'image/jpeg', 'image/webp'];
@@ -762,7 +753,9 @@ Generate the ${targetAngle.toUpperCase()} view now.`;
     };
 
     // Extract color palette if requested
-    if (extractColors) {
+    if (colors.colorPalette.length) {
+      result.colorPalette = colors.colorPalette;
+    } else if (extractColors) {
       result.colorPalette = extractColorPalette(analysis.textContent, expectedColorCount);
       if (result.colorPalette.length !== expectedColorCount) {
         functions.logger.warn('Color palette count mismatch', {
@@ -791,7 +784,8 @@ export function createMultiViewGenerator(
   userDescription?: string | null,
   imageAnalysis?: ImageAnalysisResult | null,
   geminiModel: GeminiImageModel = DEFAULT_GEMINI_MODEL,
-  selectedStyle?: StyleId
+  selectedStyle?: StyleId,
+  colors: GenerationColors = {}
 ): MultiViewGenerator {
   const apiKey = process.env.GEMINI_API_KEY;
 
@@ -802,5 +796,5 @@ export function createMultiViewGenerator(
     );
   }
 
-  return new MultiViewGenerator(apiKey, modeId, userDescription, imageAnalysis, geminiModel, selectedStyle);
+  return new MultiViewGenerator(apiKey, modeId, userDescription, imageAnalysis, geminiModel, selectedStyle, colors);
 }

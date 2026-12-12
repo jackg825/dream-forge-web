@@ -4,7 +4,7 @@
  *
  * Cloud Functions for the new simplified 3D generation workflow:
  * 1. createPipeline - Initialize pipeline with uploaded images
- * 2. generatePipelineImages - Generate 4 mesh views via Gemini (3 credits)
+ * 2. generatePipelineImages - Generate 4 mesh views via Gemini (3 or 5 credits)
  * 3. regeneratePipelineImage - Regenerate a single mesh view (free, max 4 times)
  * 4. startPipelineMesh - Start mesh generation (5-8 credits depending on provider)
  * 5. checkPipelineStatus - Poll status
@@ -50,6 +50,7 @@ const admin = __importStar(require("firebase-admin"));
 const multi_view_generator_1 = require("../gemini/multi-view-generator");
 const composite_view_generator_1 = require("../gemini/composite-view-generator");
 const styled_reference_generator_1 = require("../gemini/styled-reference-generator");
+const generation_options_1 = require("../gemini/generation-options");
 const retexture_1 = require("../providers/meshy/retexture");
 const factory_1 = require("../providers/factory");
 const credits_1 = require("../utils/credits");
@@ -59,30 +60,58 @@ const mode_configs_1 = require("../gemini/mode-configs");
 const tiers_1 = require("../config/tiers");
 const styles_1 = require("../config/styles");
 const db = admin.firestore();
-// Credit costs per provider
-// See docs/cost-analysis.md for detailed breakdown
+// Product credits, not supplier API credits or actual generation costs.
+// Version/parameter-specific API prices: docs/research/2026-09-05-3d-model-comparison.md
 const PROVIDER_CREDIT_COSTS = {
-    meshy: 5, // API: $0.10 → Total: $0.35
-    hunyuan: 6, // API: ¥2.40 (~$0.33) → Total: $0.58
-    rodin: 8, // API: $0.50 → Total: $0.75
-    tripo: 5, // API: ~$0.16 → Total: $0.41
-    hitem3d: 6, // API: TBD → Estimated similar to Hunyuan
+    meshy: 5,
+    hunyuan: 6,
+    rodin: 8,
+    tripo: 5,
+    hitem3d: 6,
 };
 const PIPELINE_CREDITS = {
     MESH: 5, // Default (overridden by provider)
     TEXTURE: 10, // Meshy Retexture only
 };
-// Credit cost for Gemini view generation
-// Supports both short names (backend) and full names (frontend)
 const GEMINI_MODEL_CREDITS = {
-    'gemini-2.5-flash': 3,
-    'gemini-2.5-flash-image': 3, // Full ID from frontend
-    'gemini-3-pro-image-preview': 5, // Premium model
+    'gemini-2.5-flash-image': 3,
+    'gemini-3-pro-image-preview': 5,
 };
+const MESH_ANGLES = ['front', 'back', 'left', 'right'];
 // Maximum regenerations allowed per pipeline (credits only charged once)
 const MAX_REGENERATIONS = 4;
 const PIPELINE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const FINALIZATION_LEASE_MS = 3 * 60 * 1000;
+const REGENERATION_LEASE_MS = 3 * 60 * 1000;
+function assertNoActiveRegeneration(pipeline) {
+    if (pipeline.regenerationClaim && pipeline.regenerationClaim.expiresAt.toMillis() > Date.now()) {
+        throw new functions.https.HttpsError('failed-precondition', 'Wait for the current view correction to finish');
+    }
+}
+function getPipelineColors(pipeline) {
+    return (0, generation_options_1.resolveGenerationColors)({
+        colorCount: pipeline.settings?.colorCount,
+        colorPalette: pipeline.imageAnalysis?.colorPalette,
+    });
+}
+function validateImageGenerationInput(pipeline, user) {
+    getPipelineColors(pipeline);
+    const referenceAngle = pipeline.imageAnalysis?.detectedViewAngle;
+    if (referenceAngle && pipeline.settings?.selectedStyle) {
+        (0, generation_options_1.assertSupportedReferenceAngle)(referenceAngle);
+    }
+    const model = (0, generation_options_1.normalizeGeminiViewModel)(pipeline.settings?.geminiModel);
+    if (!(0, tiers_1.canAccessViewModel)(user.tier || 'free', model, user.role === 'admin')) {
+        throw new functions.https.HttpsError('permission-denied', (0, tiers_1.getTierValidationError)('viewModel', model));
+    }
+    return model;
+}
+function requireMeshViews(pipeline) {
+    const missing = MESH_ANGLES.filter((angle) => !pipeline.meshImages?.[angle]?.url);
+    if (missing.length) {
+        throw new functions.https.HttpsError('failed-precondition', `Missing mesh images for: ${missing.join(', ')}`);
+    }
+}
 // ============================================
 // Helper Functions
 // ============================================
@@ -103,15 +132,6 @@ function getExtensionFromMimeType(mimeType) {
         'image/webp': 'webp',
     };
     return mimeMap[mimeType] || 'png';
-}
-function normalizeGeminiViewModel(model) {
-    if (!model || model === 'gemini-2.5-flash') {
-        return 'gemini-2.5-flash-image';
-    }
-    if (model === 'gemini-2.5-flash-image' || model === 'gemini-3-pro-image-preview') {
-        return model;
-    }
-    throw new functions.https.HttpsError('invalid-argument', 'Invalid Gemini image model');
 }
 function validatePipelineId(pipelineId) {
     if (typeof pipelineId !== 'string' || !PIPELINE_ID_PATTERN.test(pipelineId)) {
@@ -173,8 +193,7 @@ async function getUserAccess(userId) {
 async function claimPipelineStepAndDeductCredits(params) {
     const { pipelineRef, userId, pipelineId, credits, updateData, validatePipeline } = params;
     const userRef = db.collection('users').doc(userId);
-    let claimedPipeline = null;
-    await db.runTransaction(async (transaction) => {
+    return db.runTransaction(async (transaction) => {
         const pipelineDoc = await transaction.get(pipelineRef);
         const userDoc = await transaction.get(userRef);
         if (!pipelineDoc.exists) {
@@ -187,7 +206,8 @@ async function claimPipelineStepAndDeductCredits(params) {
         if (pipeline.userId !== userId) {
             throw new functions.https.HttpsError('permission-denied', 'Not your pipeline');
         }
-        validatePipeline(pipeline);
+        assertNoActiveRegeneration(pipeline);
+        validatePipeline(pipeline, userDoc.data());
         const currentCredits = userDoc.data()?.credits || 0;
         if (currentCredits < credits) {
             throw new functions.https.HttpsError('resource-exhausted', 'Insufficient credits');
@@ -204,14 +224,16 @@ async function claimPipelineStepAndDeductCredits(params) {
             createdAt: admin.firestore.FieldValue.serverTimestamp(),
         });
         transaction.update(pipelineRef, updateData);
-        claimedPipeline = pipeline;
+        return pipeline;
     });
-    return claimedPipeline;
 }
 async function failPipelineStepAndRefund(params) {
     const { pipelineRef, userId, pipelineId, expectedStatus, credits, error, } = params;
     const userRef = db.collection('users').doc(userId);
     const transactionRef = db.collection('transactions').doc();
+    const chargedField = expectedStatus === 'generating-images'
+        ? 'views'
+        : expectedStatus === 'generating-mesh' ? 'mesh' : 'texture';
     return db.runTransaction(async (transaction) => {
         const pipelineDoc = await transaction.get(pipelineRef);
         const userDoc = await transaction.get(userRef);
@@ -243,6 +265,7 @@ async function failPipelineStepAndRefund(params) {
             status: 'failed',
             error,
             errorStep: expectedStatus,
+            [`creditsCharged.${chargedField}`]: 0,
             finalizationClaim: admin.firestore.FieldValue.delete(),
             updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         });
@@ -330,7 +353,8 @@ exports.createPipeline = functions
         throw new functions.https.HttpsError('invalid-argument', 'At least one image URL is required');
     }
     const validatedImages = (0, storage_validation_1.assertUserStorageReferences)(imageUrls, userId, ['uploads'], 1);
-    const selectedGeminiModel = normalizeGeminiViewModel(geminiModel);
+    const selectedGeminiModel = (0, generation_options_1.normalizeGeminiViewModel)(geminiModel ?? settings?.geminiModel);
+    const colors = (0, generation_options_1.resolveGenerationColors)({ colorCount: settings?.colorCount, colorPalette: imageAnalysis?.colorPalette });
     const requestedStyle = legacySelectedStyle ?? settings?.selectedStyle;
     if (requestedStyle !== undefined && !(0, styles_1.isValidStyleId)(requestedStyle)) {
         throw new functions.https.HttpsError('invalid-argument', 'Invalid figure style');
@@ -374,11 +398,11 @@ exports.createPipeline = functions
             generationMode: modeId,
             geminiModel: selectedGeminiModel, // Default to fast model
             ...(settings?.meshPrecision !== undefined && { meshPrecision: settings.meshPrecision }),
-            ...(settings?.colorCount !== undefined && { colorCount: settings.colorCount }),
+            colorCount: colors.colorCount,
             ...(selectedStyle !== undefined && { selectedStyle }), // User-selected figure style
         },
         userDescription: userDescription || null,
-        ...(imageAnalysis !== undefined && { imageAnalysis }),
+        ...(imageAnalysis && { imageAnalysis: { ...imageAnalysis, colorPalette: colors.colorPalette } }),
         createdAt: now,
         updatedAt: now,
     };
@@ -462,22 +486,12 @@ exports.getUserPipelines = functions
     return { pipelines };
 });
 /**
- * Generate all 6 views using Gemini
- *
- * Generates:
- * - 4 mesh-optimized views (7-color H2C style)
- * - 2 texture-ready views (full color)
- *
- * Credit costs:
- * - gemini-3-pro: 10 credits
- * - gemini-2.5-flash: 3 credits
- *
- * Credits are refunded on failure.
+ * Generate four views using the selected model. Refund failed attempts atomically.
  */
 exports.generatePipelineImages = functions
     .region('asia-east1')
     .runWith({
-    timeoutSeconds: 300, // 5 minutes for 6 Gemini calls
+    timeoutSeconds: 300,
     memory: '1GB',
     secrets: ['GEMINI_API_KEY'],
 })
@@ -488,7 +502,7 @@ exports.generatePipelineImages = functions
     requireVerifiedEmail(context);
     const userId = context.auth.uid;
     const { pipelineId } = data;
-    // Get pipeline
+    validatePipelineId(pipelineId);
     const pipelineRef = db.collection('pipelines').doc(pipelineId);
     const pipelineDoc = await pipelineRef.get();
     if (!pipelineDoc.exists) {
@@ -498,22 +512,8 @@ exports.generatePipelineImages = functions
     if (pipeline.userId !== userId) {
         throw new functions.https.HttpsError('permission-denied', 'Not your pipeline');
     }
-    // Allow retry from failed state if it failed during image generation
-    const canRetry = pipeline.status === 'failed' && pipeline.errorStep === 'generating-images';
-    if (pipeline.status !== 'draft' && pipeline.status !== 'images-ready' && !canRetry) {
-        throw new functions.https.HttpsError('failed-precondition', `Cannot generate images in status: ${pipeline.status}`);
-    }
-    // Get Gemini model and calculate credits
-    const geminiViewModel = normalizeGeminiViewModel(pipeline.settings?.geminiModel);
-    const geminiModel = geminiViewModel;
+    const geminiModel = (0, generation_options_1.normalizeGeminiViewModel)(pipeline.settings?.geminiModel);
     const viewCredits = GEMINI_MODEL_CREDITS[geminiModel];
-    if (!viewCredits) {
-        throw new functions.https.HttpsError('invalid-argument', 'Invalid Gemini image model');
-    }
-    const { userTier, isAdmin } = await getUserAccess(userId);
-    if (!(0, tiers_1.canAccessViewModel)(userTier, geminiViewModel, isAdmin)) {
-        throw new functions.https.HttpsError('permission-denied', (0, tiers_1.getTierValidationError)('viewModel', geminiViewModel));
-    }
     const claimedPipeline = await claimPipelineStepAndDeductCredits({
         pipelineRef,
         userId,
@@ -526,7 +526,10 @@ exports.generatePipelineImages = functions
             errorStep: admin.firestore.FieldValue.delete(),
             updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         },
-        validatePipeline: (currentPipeline) => {
+        validatePipeline: (currentPipeline, user) => {
+            if (validateImageGenerationInput(currentPipeline, user) !== geminiModel) {
+                throw new functions.https.HttpsError('aborted', 'The image model changed. Check the credit cost and try again.');
+            }
             const retryingImages = currentPipeline.status === 'failed' && currentPipeline.errorStep === 'generating-images';
             if (currentPipeline.status !== 'draft' &&
                 currentPipeline.status !== 'images-ready' &&
@@ -535,13 +538,14 @@ exports.generatePipelineImages = functions
             }
         },
     });
+    const generationId = db.collection('_claimTokens').doc().id;
     try {
+        const colors = getPipelineColors(claimedPipeline);
         // Download reference image (use first uploaded image)
         const referenceImageUrl = claimedPipeline.inputImages[0].url;
         const { base64, mimeType } = await (0, storage_validation_1.downloadValidatedImageAsBase64)(referenceImageUrl, userId, ['uploads']);
         const modeId = claimedPipeline.generationMode || mode_configs_1.DEFAULT_MODE;
         const selectedStyle = claimedPipeline.settings?.selectedStyle;
-        const generator = (0, multi_view_generator_1.createMultiViewGenerator)(modeId, claimedPipeline.userDescription, claimedPipeline.imageAnalysis, geminiModel, selectedStyle);
         // Determine if we should use two-phase flow for style consistency
         // Two-phase is used when: image analysis detected a view angle AND a style is selected
         const detectedViewAngle = claimedPipeline.imageAnalysis?.detectedViewAngle;
@@ -571,6 +575,8 @@ exports.generatePipelineImages = functions
             const styledRef = await (0, styled_reference_generator_1.generateStyledReference)(base64, mimeType, {
                 detectedAngle: detectedViewAngle,
                 style: selectedStyle,
+                geminiModel,
+                ...colors,
                 imageAnalysis: claimedPipeline.imageAnalysis,
                 userDescription: claimedPipeline.userDescription,
             });
@@ -578,7 +584,7 @@ exports.generatePipelineImages = functions
             // Upload styled reference as one of the mesh images
             const refAngle = styledRef.sourceAngle;
             const refExt = getExtensionFromMimeType(styledRef.mimeType);
-            const refPath = `pipelines/${userId}/${pipelineId}/mesh_${refAngle}.${refExt}`;
+            const refPath = `pipelines/${userId}/${pipelineId}/views/${generationId}/mesh_${refAngle}.${refExt}`;
             const refUrl = await uploadImageToStorage(styledRef.imageBase64, styledRef.mimeType, refPath);
             meshImages[refAngle] = {
                 url: refUrl,
@@ -605,11 +611,12 @@ exports.generatePipelineImages = functions
                     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
                 });
             };
+            const generator = (0, multi_view_generator_1.createMultiViewGenerator)(modeId, claimedPipeline.userDescription, claimedPipeline.imageAnalysis, geminiModel, selectedStyle, colors);
             const remainingViews = await generator.generateViewsFromStyledReference(styledRef.imageBase64, styledRef.mimeType, styledRef.sourceAngle, styledRef.colorPalette, onProgress);
             // Upload remaining views
             for (const [angle, view] of Object.entries(remainingViews)) {
                 const ext = getExtensionFromMimeType(view.mimeType);
-                const storagePath = `pipelines/${userId}/${pipelineId}/mesh_${angle}.${ext}`;
+                const storagePath = `pipelines/${userId}/${pipelineId}/views/${generationId}/mesh_${angle}.${ext}`;
                 const url = await uploadImageToStorage(view.imageBase64, view.mimeType, storagePath);
                 const meshImage = {
                     url,
@@ -625,7 +632,7 @@ exports.generatePipelineImages = functions
             // Build aggregated color palette from styled reference (primary source)
             aggregatedColorPalette = {
                 unified: styledRef.colorPalette,
-                dominantColors: styledRef.colorPalette.slice(0, 7),
+                dominantColors: styledRef.colorPalette.slice(0, colors.colorCount),
             };
             functions.logger.info('Two-phase generation complete', {
                 pipelineId,
@@ -656,6 +663,8 @@ exports.generatePipelineImages = functions
                 userDescription: claimedPipeline.userDescription,
                 imageAnalysis: claimedPipeline.imageAnalysis,
                 selectedStyle,
+                geminiModel,
+                ...colors,
             });
             // Update progress: composite done, uploading
             await pipelineRef.update({
@@ -674,7 +683,7 @@ exports.generatePipelineImages = functions
             ];
             for (const [angle, view] of viewEntries) {
                 const ext = getExtensionFromMimeType(view.mimeType);
-                const storagePath = `pipelines/${userId}/${pipelineId}/mesh_${angle}.${ext}`;
+                const storagePath = `pipelines/${userId}/${pipelineId}/views/${generationId}/mesh_${angle}.${ext}`;
                 const url = await uploadImageToStorage(view.imageBase64, view.mimeType, storagePath);
                 meshImages[angle] = {
                     url,
@@ -683,8 +692,9 @@ exports.generatePipelineImages = functions
                     generatedAt: now,
                 };
             }
-            // No aggregated color palette for composite mode (colors are consistent by design)
-            aggregatedColorPalette = undefined;
+            aggregatedColorPalette = colors.colorPalette.length
+                ? { unified: colors.colorPalette, dominantColors: colors.colorPalette }
+                : undefined;
             functions.logger.info('Composite view generation complete', {
                 pipelineId,
                 viewCount: Object.keys(meshImages).length,
@@ -694,8 +704,8 @@ exports.generatePipelineImages = functions
         await pipelineRef.update({
             status: 'images-ready',
             meshImages,
-            ...(aggregatedColorPalette && { aggregatedColorPalette }),
-            ...(styledReferenceAngle && { styledReferenceAngle }),
+            aggregatedColorPalette: aggregatedColorPalette || admin.firestore.FieldValue.delete(),
+            styledReferenceAngle: styledReferenceAngle || admin.firestore.FieldValue.delete(),
             generationProgress: {
                 phase: 'complete',
                 meshViewsCompleted: 4,
@@ -717,23 +727,25 @@ exports.generatePipelineImages = functions
     }
     catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-        // Refund credits on failure (viewCredits is available in outer scope)
         try {
-            await (0, credits_1.refundCredits)(userId, viewCredits, pipelineId);
-            functions.logger.info('Refunded credits after view generation failure', {
+            const refunded = await failPipelineStepAndRefund({
+                pipelineRef,
+                userId,
                 pipelineId,
+                expectedStatus: 'generating-images',
                 credits: viewCredits,
+                error: errorMessage,
             });
+            if (refunded) {
+                functions.logger.info('Refunded credits after view generation failure', {
+                    pipelineId,
+                    credits: viewCredits,
+                });
+            }
         }
         catch (refundError) {
             functions.logger.error('Failed to refund credits', { pipelineId, refundError });
         }
-        await pipelineRef.update({
-            status: 'failed',
-            error: errorMessage,
-            errorStep: 'generating-images',
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-        });
         functions.logger.error('Pipeline image generation failed', { pipelineId, error: errorMessage });
         throw new functions.https.HttpsError('internal', `Image generation failed: ${errorMessage}`);
     }
@@ -741,15 +753,11 @@ exports.generatePipelineImages = functions
 /**
  * Regenerate a single view
  *
- * Allows user to regenerate individual views without regenerating all 6.
+ * Allows user to regenerate individual views without regenerating the other views.
  */
 exports.regeneratePipelineImage = functions
     .region('asia-east1')
-    .runWith({
-    timeoutSeconds: 120,
-    memory: '512MB',
-    secrets: ['GEMINI_API_KEY'],
-})
+    .runWith({ timeoutSeconds: 120, memory: '512MB', secrets: ['GEMINI_API_KEY'] })
     .https.onCall(async (data, context) => {
     if (!context.auth) {
         throw new functions.https.HttpsError('unauthenticated', 'Authentication required');
@@ -757,243 +765,99 @@ exports.regeneratePipelineImage = functions
     requireVerifiedEmail(context);
     const userId = context.auth.uid;
     const { pipelineId, viewType, angle, hint } = data;
-    if (!pipelineId) {
-        throw new functions.https.HttpsError('invalid-argument', 'Pipeline ID is required');
+    validatePipelineId(pipelineId);
+    if (viewType !== 'mesh' || !MESH_ANGLES.includes(angle)) {
+        throw new functions.https.HttpsError('invalid-argument', 'Invalid mesh view');
     }
     if (hint !== undefined && (typeof hint !== 'string' || hint.length > 100)) {
         throw new functions.https.HttpsError('invalid-argument', 'Regeneration hint must be a string of at most 100 characters');
     }
     const normalizedHint = hint?.trim() || undefined;
-    // Validate viewType and angle
-    const validMeshAngles = ['front', 'back', 'left', 'right'];
-    if (viewType !== 'mesh') {
-        throw new functions.https.HttpsError('invalid-argument', 'Only mesh view regeneration is supported');
-    }
-    if (!validMeshAngles.includes(angle)) {
-        throw new functions.https.HttpsError('invalid-argument', 'Invalid mesh angle');
-    }
-    // Atomically reserve a regeneration before calling the paid provider. A
-    // failed provider call still consumes the slot, preventing retry races.
+    const meshAngle = angle;
     const pipelineRef = db.collection('pipelines').doc(pipelineId);
-    let pipeline;
-    await db.runTransaction(async (transaction) => {
-        const pipelineDoc = await transaction.get(pipelineRef);
-        if (!pipelineDoc.exists) {
+    const token = db.collection('_claimTokens').doc().id;
+    // Reserve one of four attempts before the provider call, including failed attempts.
+    // The lease also prevents mesh, reset, or another correction racing this request.
+    const pipeline = await db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(pipelineRef);
+        if (!snapshot.exists)
             throw new functions.https.HttpsError('not-found', 'Pipeline not found');
-        }
-        const currentPipeline = pipelineDoc.data();
-        if (currentPipeline.userId !== userId) {
+        const current = snapshot.data();
+        if (current.userId !== userId)
             throw new functions.https.HttpsError('permission-denied', 'Not your pipeline');
+        if (current.status !== 'images-ready') {
+            throw new functions.https.HttpsError('failed-precondition', 'Can only correct views when images are ready');
         }
-        if (currentPipeline.status !== 'images-ready') {
-            throw new functions.https.HttpsError('failed-precondition', 'Can only regenerate images when status is images-ready');
-        }
-        const regenerationsUsed = currentPipeline.regenerationsUsed || 0;
-        if (regenerationsUsed >= MAX_REGENERATIONS) {
+        assertNoActiveRegeneration(current);
+        requireMeshViews(current);
+        const user = await transaction.get(db.collection('users').doc(userId));
+        if (!user.exists)
+            throw new functions.https.HttpsError('not-found', 'User not found');
+        validateImageGenerationInput(current, user.data());
+        if (current.styledReferenceAngle)
+            (0, generation_options_1.assertSupportedReferenceAngle)(current.styledReferenceAngle);
+        if ((current.regenerationsUsed || 0) >= MAX_REGENERATIONS) {
             throw new functions.https.HttpsError('resource-exhausted', `已達重新生成上限 (${MAX_REGENERATIONS} 次)`);
         }
         transaction.update(pipelineRef, {
-            regenerationsUsed: regenerationsUsed + 1,
+            regenerationsUsed: (current.regenerationsUsed || 0) + 1,
+            regenerationClaim: { token, expiresAt: admin.firestore.Timestamp.fromMillis(Date.now() + REGENERATION_LEASE_MS) },
             updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         });
-        pipeline = currentPipeline;
+        return current;
     });
     try {
-        const modeId = pipeline.generationMode || mode_configs_1.DEFAULT_MODE;
-        const geminiModel = normalizeGeminiViewModel(pipeline.settings?.geminiModel);
-        const selectedStyle = pipeline.settings?.selectedStyle;
-        const generator = (0, multi_view_generator_1.createMultiViewGenerator)(modeId, pipeline.userDescription, pipeline.imageAnalysis, geminiModel, selectedStyle);
-        const now = admin.firestore.FieldValue.serverTimestamp();
-        if (viewType !== 'mesh') {
-            throw new functions.https.HttpsError('invalid-argument', 'Texture view regeneration is not supported. Only mesh views can be regenerated.');
-        }
-        // Check if this pipeline used two-phase flow
-        const styledReferenceAngle = pipeline.styledReferenceAngle;
-        const isRegeneratingStyledReference = styledReferenceAngle === angle;
-        let processedMeshImage;
-        let newAggregatedPalette;
-        if (styledReferenceAngle && !isRegeneratingStyledReference) {
-            // =====================================================
-            // TWO-PHASE REGENERATION: Regenerate from styled reference
-            // The styled reference already exists - just regenerate this view from it
-            // =====================================================
-            functions.logger.info('Regenerating view from styled reference', {
-                pipelineId,
-                angle,
-                styledReferenceAngle,
-            });
-            // Download the styled reference image
-            const styledRefImage = pipeline.meshImages[styledReferenceAngle];
-            if (!styledRefImage?.url) {
-                throw new functions.https.HttpsError('internal', 'Styled reference image not found - falling back to original');
+        const colors = getPipelineColors(pipeline);
+        const generator = (0, multi_view_generator_1.createMultiViewGenerator)(pipeline.generationMode || mode_configs_1.DEFAULT_MODE, pipeline.userDescription, pipeline.imageAnalysis, pipeline.settings?.geminiModel, pipeline.settings?.selectedStyle, colors);
+        // A hint edits the accepted view itself. Without a hint, a fresh angle can
+        // be generated from the styled reference. Composite views have no separate reference.
+        const referenceAngle = normalizedHint ? meshAngle : pipeline.styledReferenceAngle || meshAngle;
+        const reference = pipeline.meshImages[referenceAngle];
+        const { base64, mimeType } = await (0, storage_validation_1.downloadValidatedImageAsBase64)(reference.url, userId, ['pipelines']);
+        const view = await generator.generateSingleViewFromReference(base64, mimeType, referenceAngle, meshAngle, reference.colorPalette || [], normalizedHint);
+        const storagePath = `pipelines/${userId}/${pipelineId}/views/${token}/mesh_${angle}.${getExtensionFromMimeType(view.mimeType)}`;
+        const url = await uploadImageToStorage(view.imageBase64, view.mimeType, storagePath);
+        const image = {
+            url,
+            storagePath,
+            source: 'gemini-from-reference',
+            generatedAt: admin.firestore.Timestamp.now(),
+            ...(view.colorPalette?.length && { colorPalette: view.colorPalette }),
+        };
+        const aggregatedColorPalette = await db.runTransaction(async (transaction) => {
+            const snapshot = await transaction.get(pipelineRef);
+            const current = snapshot.data();
+            if (!current || current.regenerationClaim?.token !== token || current.status !== 'images-ready') {
+                throw new functions.https.HttpsError('aborted', 'The view set changed. Your previous views have been preserved.');
             }
-            const { base64: refBase64, mimeType: refMimeType } = await (0, storage_validation_1.downloadValidatedImageAsBase64)(styledRefImage.url, userId, ['pipelines']);
-            const referenceColorPalette = styledRefImage.colorPalette || [];
-            // Generate single view from styled reference
-            const view = await generator.generateSingleViewFromReference(refBase64, refMimeType, styledReferenceAngle, angle, referenceColorPalette, normalizedHint);
-            // Upload mesh image
-            const ext = getExtensionFromMimeType(view.mimeType);
-            const storagePath = `pipelines/${userId}/${pipelineId}/mesh_${angle}.${ext}`;
-            const url = await uploadImageToStorage(view.imageBase64, view.mimeType, storagePath);
-            processedMeshImage = {
-                url,
-                storagePath,
-                source: 'gemini-from-reference',
-                generatedAt: now,
-            };
-            if (view.colorPalette && view.colorPalette.length > 0) {
-                processedMeshImage.colorPalette = view.colorPalette;
-            }
-            // Use styled reference color palette as the base
-            newAggregatedPalette = {
-                unified: referenceColorPalette,
-                dominantColors: referenceColorPalette.slice(0, 7),
-            };
-        }
-        else if (styledReferenceAngle && isRegeneratingStyledReference) {
-            // =====================================================
-            // TWO-PHASE REGENERATION: Regenerate styled reference
-            // This is expensive - we need to regenerate all views
-            // =====================================================
-            functions.logger.warn('Regenerating styled reference - this will regenerate all views', {
-                pipelineId,
-                angle,
-                styledReferenceAngle,
-            });
-            // Download original image
-            const referenceImageUrl = pipeline.inputImages[0].url;
-            const { base64, mimeType } = await (0, storage_validation_1.downloadValidatedImageAsBase64)(referenceImageUrl, userId, ['uploads']);
-            const detectedViewAngle = pipeline.imageAnalysis?.detectedViewAngle;
-            if (!detectedViewAngle || !selectedStyle) {
-                throw new functions.https.HttpsError('internal', 'Cannot regenerate styled reference without detected angle and style');
-            }
-            // Regenerate styled reference
-            const styledRef = await (0, styled_reference_generator_1.generateStyledReference)(base64, mimeType, {
-                detectedAngle: detectedViewAngle,
-                style: selectedStyle,
-                imageAnalysis: pipeline.imageAnalysis,
-                userDescription: pipeline.userDescription,
-            });
-            // Upload styled reference
-            const refAngle = styledRef.sourceAngle;
-            const refExt = getExtensionFromMimeType(styledRef.mimeType);
-            const refPath = `pipelines/${userId}/${pipelineId}/mesh_${refAngle}.${refExt}`;
-            const refUrl = await uploadImageToStorage(styledRef.imageBase64, styledRef.mimeType, refPath);
-            const meshImages = {};
-            meshImages[refAngle] = {
-                url: refUrl,
-                storagePath: refPath,
-                source: 'gemini-styled-reference',
-                generatedAt: now,
-                colorPalette: styledRef.colorPalette,
-            };
-            // Regenerate all other views from new styled reference
-            const remainingViews = await generator.generateViewsFromStyledReference(styledRef.imageBase64, styledRef.mimeType, styledRef.sourceAngle, styledRef.colorPalette);
-            for (const [viewAngle, view] of Object.entries(remainingViews)) {
-                const ext = getExtensionFromMimeType(view.mimeType);
-                const storagePath = `pipelines/${userId}/${pipelineId}/mesh_${viewAngle}.${ext}`;
-                const url = await uploadImageToStorage(view.imageBase64, view.mimeType, storagePath);
-                meshImages[viewAngle] = {
-                    url,
-                    storagePath,
-                    source: 'gemini-from-reference',
-                    generatedAt: now,
-                    colorPalette: view.colorPalette || undefined,
-                };
-            }
-            newAggregatedPalette = {
-                unified: styledRef.colorPalette,
-                dominantColors: styledRef.colorPalette.slice(0, 7),
-            };
-            // Update ALL mesh images (this is the expensive path)
-            await pipelineRef.update({
-                meshImages,
-                aggregatedColorPalette: newAggregatedPalette,
+            const meshImages = { ...current.meshImages, [angle]: image };
+            const palette = colors.colorPalette.length ? colors.colorPalette : [...new Set(Object.values(meshImages).flatMap((meshImage) => meshImage?.colorPalette || []))];
+            const aggregate = { unified: palette, dominantColors: palette.slice(0, colors.colorCount) };
+            transaction.update(pipelineRef, {
+                [`meshImages.${angle}`]: image,
+                aggregatedColorPalette: aggregate,
+                regenerationClaim: admin.firestore.FieldValue.delete(),
                 updatedAt: admin.firestore.FieldValue.serverTimestamp(),
             });
-            functions.logger.info('All views regenerated from new styled reference', {
-                pipelineId,
-                viewCount: Object.keys(meshImages).length,
-            });
-            return {
-                viewType,
-                angle,
-                image: meshImages[angle],
-                aggregatedColorPalette: newAggregatedPalette,
-                regeneratedAllViews: true,
-            };
-        }
-        else {
-            // =====================================================
-            // SINGLE-PHASE REGENERATION: Original behavior
-            // No styled reference - regenerate from original image
-            // =====================================================
-            functions.logger.info('Regenerating from original image (single-phase)', {
-                pipelineId,
-                angle,
-            });
-            // Download reference image
-            const referenceImageUrl = pipeline.inputImages[0].url;
-            const { base64, mimeType } = await (0, storage_validation_1.downloadValidatedImageAsBase64)(referenceImageUrl, userId, ['uploads']);
-            // Regenerate mesh view
-            const view = await generator.generateMeshView(base64, mimeType, angle, normalizedHint);
-            // Upload mesh image
-            const ext = getExtensionFromMimeType(view.mimeType);
-            const storagePath = `pipelines/${userId}/${pipelineId}/mesh_${angle}.${ext}`;
-            const url = await uploadImageToStorage(view.imageBase64, view.mimeType, storagePath);
-            processedMeshImage = {
-                url,
-                storagePath,
-                source: 'gemini',
-                generatedAt: now,
-            };
-            if (view.colorPalette && view.colorPalette.length > 0) {
-                processedMeshImage.colorPalette = view.colorPalette;
-            }
-            // Re-aggregate color palette from all mesh views
-            const updatedPipelineDoc = await pipelineRef.get();
-            const updatedPipeline = updatedPipelineDoc.data();
-            const colorFrequency = new Map();
-            const meshAngles = ['front', 'back', 'left', 'right'];
-            for (const meshAngle of meshAngles) {
-                const meshImage = updatedPipeline.meshImages[meshAngle];
-                if (meshImage?.colorPalette) {
-                    for (const color of meshImage.colorPalette) {
-                        const normalizedColor = color.toUpperCase();
-                        colorFrequency.set(normalizedColor, (colorFrequency.get(normalizedColor) || 0) + 1);
-                    }
-                }
-            }
-            const sortedColors = [...colorFrequency.entries()]
-                .sort((a, b) => b[1] - a[1])
-                .map(([color]) => color);
-            newAggregatedPalette = {
-                unified: sortedColors,
-                dominantColors: sortedColors.slice(0, 7),
-            };
-        }
-        // The regeneration slot was already reserved transactionally above.
-        await pipelineRef.update({
-            [`meshImages.${angle}`]: processedMeshImage,
-            aggregatedColorPalette: newAggregatedPalette,
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            return aggregate;
         });
-        functions.logger.info('Pipeline mesh image regenerated', {
-            pipelineId,
-            angle,
-            usedStyledReference: !!styledReferenceAngle && !isRegeneratingStyledReference,
-        });
-        return {
-            viewType,
-            angle,
-            image: processedMeshImage,
-            aggregatedColorPalette: newAggregatedPalette,
-        };
+        return { viewType, angle, image, aggregatedColorPalette, regeneratedAllViews: false };
     }
     catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-        functions.logger.error('Pipeline image regeneration failed', { pipelineId, viewType, angle, error: errorMessage });
-        throw new functions.https.HttpsError('internal', `Regeneration failed: ${errorMessage}`);
+        await db.runTransaction(async (transaction) => {
+            const snapshot = await transaction.get(pipelineRef);
+            const current = snapshot.data();
+            if (current?.regenerationClaim?.token === token) {
+                transaction.update(pipelineRef, {
+                    regenerationClaim: admin.firestore.FieldValue.delete(),
+                    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+                });
+            }
+        });
+        functions.logger.error('Pipeline view correction failed', { pipelineId, angle, error: error instanceof Error ? error.message : 'Unknown error' });
+        if (error instanceof functions.https.HttpsError)
+            throw error;
+        throw new functions.https.HttpsError('internal', 'View correction failed. Your previous views have been preserved.');
     }
 });
 /**
@@ -1051,12 +915,7 @@ exports.startPipelineMesh = functions
     if (pipeline.status !== 'images-ready' && !canRetryMesh) {
         throw new functions.https.HttpsError('failed-precondition', `Cannot start mesh generation in status: ${pipeline.status}`);
     }
-    // Verify we have all 4 mesh images
-    const meshAngles = ['front', 'back', 'left', 'right'];
-    const missingAngles = meshAngles.filter((angle) => !pipeline.meshImages[angle]);
-    if (missingAngles.length > 0) {
-        throw new functions.https.HttpsError('failed-precondition', `Missing mesh images for: ${missingAngles.join(', ')}`);
-    }
+    requireMeshViews(pipeline);
     // Deduct credits (provider-specific)
     const meshCredits = PROVIDER_CREDIT_COSTS[providerType];
     const claimedPipeline = await claimPipelineStepAndDeductCredits({
@@ -1079,15 +938,12 @@ exports.startPipelineMesh = functions
             if (currentPipeline.status !== 'images-ready' && !retryingMesh) {
                 throw new functions.https.HttpsError('failed-precondition', `Cannot start mesh generation in status: ${currentPipeline.status}`);
             }
-            const currentMissingAngles = meshAngles.filter((angle) => !currentPipeline.meshImages[angle]);
-            if (currentMissingAngles.length > 0) {
-                throw new functions.https.HttpsError('failed-precondition', `Missing mesh images for: ${currentMissingAngles.join(', ')}`);
-            }
+            requireMeshViews(currentPipeline);
         },
     });
     try {
         // Get image URLs from pipeline (no need to download anymore!)
-        const imageUrls = await Promise.all(meshAngles.map(async (angle) => {
+        const imageUrls = await Promise.all(MESH_ANGLES.map(async (angle) => {
             const imageUrl = claimedPipeline.meshImages[angle].url;
             const reference = (0, storage_validation_1.assertUserStorageReference)(imageUrl, userId, ['pipelines']);
             return (0, storage_1.getSignedUrlForReference)(reference.storagePath, imageUrl);
@@ -1619,55 +1475,47 @@ exports.updatePipelineAnalysis = functions
     if (selectedStyle !== undefined && !(0, styles_1.isValidStyleId)(selectedStyle)) {
         throw new functions.https.HttpsError('invalid-argument', 'Invalid figure style');
     }
-    if (geminiModel !== undefined && !Object.prototype.hasOwnProperty.call(GEMINI_MODEL_CREDITS, geminiModel)) {
-        throw new functions.https.HttpsError('invalid-argument', 'Invalid Gemini model');
-    }
-    if (!pipelineId) {
-        throw new functions.https.HttpsError('invalid-argument', 'Pipeline ID is required');
-    }
-    if (!imageAnalysis) {
+    validatePipelineId(pipelineId);
+    if (!imageAnalysis || typeof imageAnalysis !== 'object' || Array.isArray(imageAnalysis)) {
         throw new functions.https.HttpsError('invalid-argument', 'Image analysis data is required');
     }
-    const pipelineRef = db.collection('pipelines').doc(pipelineId);
-    const pipelineSnap = await pipelineRef.get();
-    if (!pipelineSnap.exists) {
-        throw new functions.https.HttpsError('not-found', 'Pipeline not found');
-    }
-    const pipeline = pipelineSnap.data();
-    // Verify ownership
-    if (pipeline.userId !== userId) {
-        throw new functions.https.HttpsError('permission-denied', 'You do not have permission to update this pipeline');
-    }
-    // Only allow updates for draft pipelines
-    if (pipeline.status !== 'draft') {
-        throw new functions.https.HttpsError('failed-precondition', `Cannot update analysis for pipeline in '${pipeline.status}' status. Only draft pipelines can be updated.`);
-    }
-    if (geminiModel !== undefined) {
-        const { userTier, isAdmin } = await getUserAccess(userId);
-        if (!(0, tiers_1.canAccessViewModel)(userTier, geminiModel, isAdmin)) {
-            throw new functions.https.HttpsError('permission-denied', (0, tiers_1.getTierValidationError)('viewModel', geminiModel));
-        }
-    }
-    // Update the pipeline with new analysis
+    const colors = (0, generation_options_1.resolveGenerationColors)({ colorPalette: imageAnalysis.colorPalette });
     const updateData = {
-        imageAnalysis,
+        imageAnalysis: { ...imageAnalysis, colorPalette: colors.colorPalette },
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     };
-    // Also update userDescription if provided
-    if (userDescription !== undefined) {
+    if (colors.colorPalette.length)
+        updateData['settings.colorCount'] = colors.colorCount;
+    if (userDescription !== undefined)
         updateData.userDescription = userDescription || null;
-    }
-    if (selectedStyle !== undefined) {
+    if (selectedStyle !== undefined)
         updateData['settings.selectedStyle'] = selectedStyle;
-    }
     if (geminiModel !== undefined) {
-        updateData['settings.geminiModel'] = geminiModel;
+        const model = (0, generation_options_1.normalizeGeminiViewModel)(geminiModel);
+        const { userTier, isAdmin } = await getUserAccess(userId);
+        if (!(0, tiers_1.canAccessViewModel)(userTier, model, isAdmin)) {
+            throw new functions.https.HttpsError('permission-denied', (0, tiers_1.getTierValidationError)('viewModel', model));
+        }
+        updateData['settings.geminiModel'] = model;
     }
-    await pipelineRef.update(updateData);
+    const pipelineRef = db.collection('pipelines').doc(pipelineId);
+    const pipeline = await db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(pipelineRef);
+        const current = snapshot.data();
+        if (!current)
+            throw new functions.https.HttpsError('not-found', 'Pipeline not found');
+        if (current.userId !== userId)
+            throw new functions.https.HttpsError('permission-denied', 'Not your pipeline');
+        if (current.status !== 'draft') {
+            throw new functions.https.HttpsError('failed-precondition', 'Only draft pipelines can be updated.');
+        }
+        transaction.update(pipelineRef, updateData);
+        return current;
+    });
     functions.logger.info('Pipeline analysis updated', {
         pipelineId,
         userId,
-        colorCount: imageAnalysis.colorPalette?.length,
+        colorCount: colors.colorPalette.length,
         hasDescription: !!userDescription,
         selectedStyle: selectedStyle || pipeline.settings?.selectedStyle || 'none',
         geminiModel: geminiModel || pipeline.settings?.geminiModel || 'default',
@@ -1690,23 +1538,15 @@ exports.resetPipelineStep = functions
     requireVerifiedEmail(context);
     const userId = context.auth.uid;
     const { pipelineId, targetStep, keepResults } = data;
-    if (!pipelineId) {
-        throw new functions.https.HttpsError('invalid-argument', 'Pipeline ID is required');
+    validatePipelineId(pipelineId);
+    if (typeof keepResults !== 'boolean') {
+        throw new functions.https.HttpsError('invalid-argument', 'keepResults must be a boolean');
     }
     const validTargetSteps = ['draft', 'images-ready', 'mesh-ready'];
     if (!validTargetSteps.includes(targetStep)) {
         throw new functions.https.HttpsError('invalid-argument', `Invalid target step: ${targetStep}. Must be one of: ${validTargetSteps.join(', ')}`);
     }
-    // Get pipeline
     const pipelineRef = db.collection('pipelines').doc(pipelineId);
-    const pipelineDoc = await pipelineRef.get();
-    if (!pipelineDoc.exists) {
-        throw new functions.https.HttpsError('not-found', 'Pipeline not found');
-    }
-    const pipeline = pipelineDoc.data();
-    if (pipeline.userId !== userId) {
-        throw new functions.https.HttpsError('permission-denied', 'Not your pipeline');
-    }
     // Cannot reset if pipeline is currently generating
     const generatingStatuses = [
         'generating-images',
@@ -1715,9 +1555,6 @@ exports.resetPipelineStep = functions
         'generating-mesh',
         'generating-texture',
     ];
-    if (generatingStatuses.includes(pipeline.status)) {
-        throw new functions.https.HttpsError('failed-precondition', `Cannot reset pipeline while in ${pipeline.status} status`);
-    }
     // Prepare update data
     const updateData = {
         status: targetStep,
@@ -1732,6 +1569,7 @@ exports.resetPipelineStep = functions
             case 'draft':
                 // Clear all generated content
                 updateData.meshImages = {};
+                updateData.styledReferenceAngle = admin.firestore.FieldValue.delete();
                 updateData.aggregatedColorPalette = admin.firestore.FieldValue.delete();
                 updateData.generationProgress = admin.firestore.FieldValue.delete();
             /* falls through */
@@ -1757,19 +1595,32 @@ exports.resetPipelineStep = functions
                 break;
         }
     }
-    else {
-        // keepResults = true: Only clear error state
-        // For mesh-ready, we might need to ensure mesh data is preserved
-        // For images-ready, we need to ensure image data is preserved
-        // The status change is the main action here
-    }
-    await pipelineRef.update(updateData);
+    const previousStatus = await db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(pipelineRef);
+        const current = snapshot.data();
+        if (!current)
+            throw new functions.https.HttpsError('not-found', 'Pipeline not found');
+        if (current.userId !== userId)
+            throw new functions.https.HttpsError('permission-denied', 'Not your pipeline');
+        assertNoActiveRegeneration(current);
+        if (generatingStatuses.includes(current.status)) {
+            throw new functions.https.HttpsError('failed-precondition', 'Wait for the current generation to finish');
+        }
+        // A reset must never unlock free corrections on a fresh upload.
+        if (targetStep === 'images-ready')
+            requireMeshViews(current);
+        if (targetStep === 'mesh-ready' && !current.meshUrl) {
+            throw new functions.https.HttpsError('failed-precondition', 'No generated mesh to restore');
+        }
+        transaction.update(pipelineRef, updateData);
+        return current.status;
+    });
     functions.logger.info('Pipeline reset to step', {
         pipelineId,
         targetStep,
         keepResults,
         userId,
-        previousStatus: pipeline.status,
+        previousStatus,
     });
     return {
         success: true,

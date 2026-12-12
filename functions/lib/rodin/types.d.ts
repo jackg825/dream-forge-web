@@ -179,7 +179,7 @@ export interface SessionDocument {
 }
 /**
  * Pipeline Status for new simplified 3D generation workflow
- * Single flow: Upload → Gemini 6 images → Meshy mesh → Optional texture
+ * Single flow: Upload → Gemini 4 views → Mesh → Optional texture
  */
 export type PipelineStatus = 'draft' | 'batch-queued' | 'batch-processing' | 'generating-images' | 'images-ready' | 'generating-mesh' | 'mesh-ready' | 'generating-texture' | 'completed' | 'failed';
 /**
@@ -235,9 +235,7 @@ export interface PipelineSettings {
  *
  * Flow:
  * 1. User uploads 1+ images
- * 2. Gemini generates 6 images:
- *    - 4 mesh-optimized (7-color H2C style) for front/back/left/right
- *    - 2 texture-ready (full color) for front/back
+ * 2. Gemini generates front, back, left and right views
  * 3. User previews images, can regenerate individual views
  * 4. Meshy Multi-Image-to-3D generates mesh (5 credits)
  * 5. User previews mesh
@@ -262,12 +260,17 @@ export interface PipelineDocument {
         uploadedAt: FirebaseFirestore.Timestamp;
     }>;
     meshImages: Partial<Record<PipelineMeshAngle, PipelineProcessedImage>>;
+    styledReferenceAngle?: PipelineMeshAngle;
+    regenerationClaim?: {
+        token: string;
+        expiresAt: FirebaseFirestore.Timestamp;
+    };
     aggregatedColorPalette?: {
         unified: string[];
         dominantColors: string[];
     };
     generationProgress?: {
-        phase: 'mesh-views' | 'complete';
+        phase: 'styled-reference' | 'mesh-views' | 'composite-generation' | 'uploading' | 'complete';
         meshViewsCompleted: number;
     };
     providerTaskId?: string;
@@ -280,6 +283,7 @@ export interface PipelineDocument {
     texturedModelStoragePath?: string;
     texturedDownloadFiles?: DownloadFile[];
     creditsCharged: {
+        views?: number;
         mesh: number;
         texture: number;
     };
