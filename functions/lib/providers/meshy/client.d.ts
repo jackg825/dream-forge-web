@@ -2,7 +2,7 @@
  * Meshy AI Provider
  *
  * Implements I3DProvider interface for Meshy AI API.
- * Uses meshy-6 (latest) by default for highest quality.
+ * Multi-image requests pin the successor to the retired Meshy 5.
  *
  * API Docs: https://docs.meshy.ai/en/api/image-to-3d
  */
@@ -26,7 +26,6 @@ export declare class MeshyProvider implements I3DProvider {
      * Generate 3D model from multiple images
      *
      * Meshy supports 1-4 images for multi-image mode.
-     * Uses meshy-5 for mesh generation (required for multi-image).
      */
     generateFromMultipleImages(imageBuffers: Buffer[], options: GenerationOptions): Promise<GenerationTaskResult>;
     /**

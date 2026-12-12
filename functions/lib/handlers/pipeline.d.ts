@@ -3,7 +3,7 @@
  *
  * Cloud Functions for the new simplified 3D generation workflow:
  * 1. createPipeline - Initialize pipeline with uploaded images
- * 2. generatePipelineImages - Generate 4 mesh views via Gemini (3 credits)
+ * 2. generatePipelineImages - Generate 4 mesh views via Gemini (3 or 5 credits)
  * 3. regeneratePipelineImage - Regenerate a single mesh view (free, max 4 times)
  * 4. startPipelineMesh - Start mesh generation (5-8 credits depending on provider)
  * 5. checkPipelineStatus - Poll status
@@ -26,23 +26,13 @@ export declare const getPipeline: functions.HttpsFunction & functions.Runnable<a
  */
 export declare const getUserPipelines: functions.HttpsFunction & functions.Runnable<any>;
 /**
- * Generate all 6 views using Gemini
- *
- * Generates:
- * - 4 mesh-optimized views (7-color H2C style)
- * - 2 texture-ready views (full color)
- *
- * Credit costs:
- * - gemini-3-pro: 10 credits
- * - gemini-2.5-flash: 3 credits
- *
- * Credits are refunded on failure.
+ * Generate four views using the selected model. Refund failed attempts atomically.
  */
 export declare const generatePipelineImages: functions.HttpsFunction & functions.Runnable<any>;
 /**
  * Regenerate a single view
  *
- * Allows user to regenerate individual views without regenerating all 6.
+ * Allows user to regenerate individual views without regenerating the other views.
  */
 export declare const regeneratePipelineImage: functions.HttpsFunction & functions.Runnable<any>;
 /**

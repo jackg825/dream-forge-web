@@ -32,6 +32,7 @@ export interface GeminiResponse {
                     data: string;
                 };
                 text?: string;
+                thought?: boolean;
                 thoughtSignature?: string;
             }>;
         };

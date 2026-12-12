@@ -11,7 +11,7 @@ import {
   signInWithEmail,
   signUpWithEmail,
   signOut,
-  getAuthErrorMessage,
+  getAuthErrorKey,
 } from '@/lib/auth';
 import type { User } from '@/types';
 
@@ -25,6 +25,29 @@ interface UseAuthReturn {
   signUpWithEmail: (email: string, password: string, displayName?: string) => Promise<boolean>;
   signOut: () => Promise<void>;
   clearError: () => void;
+}
+
+// All mounted consumers observe the same Firebase User instance. Keep one
+// request (including retries) per session, even before Firestore catches up.
+const welcomeClaims = new WeakSet<FirebaseUser>();
+
+async function claimWelcomeCredits(account: FirebaseUser) {
+  if (!functions) return;
+  const claim = httpsCallable<void, { granted: boolean }>(functions, 'claimWelcomeCredits');
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (auth?.currentUser !== account || !account.emailVerified) return;
+    try {
+      await claim();
+      return;
+    } catch (error) {
+      if (attempt === 2) {
+        welcomeClaims.delete(account);
+        console.error('Failed to claim welcome credits:', error);
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 1_000 * 2 ** attempt));
+    }
+  }
 }
 
 /**
@@ -45,11 +68,14 @@ export function useAuth(): UseAuthReturn {
     }
 
     const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
-      setFirebaseUser(fbUser);
-      if (!fbUser) {
-        setUser(null);
-        setLoading(false);
-      }
+      if (auth?.currentUser !== fbUser) return;
+      // Email sign-up and unverified sign-in temporarily create a session
+      // while the verification email is sent. Never expose that profile.
+      const account = fbUser?.emailVerified ? fbUser : null;
+      setFirebaseUser(account);
+      setUser((current) => current?.uid === account?.uid ? current : null);
+      setError((current) => current === 'profile' ? null : current);
+      setLoading(!!account);
     });
 
     return () => unsubscribe();
@@ -59,52 +85,16 @@ export function useAuth(): UseAuthReturn {
   useEffect(() => {
     if (!firebaseUser || !db) return;
 
-    const userDocRef = doc(db, 'users', firebaseUser.uid);
-    const welcomeCreditsCallable = functions
-      ? httpsCallable<void, { granted: boolean }>(functions, 'claimWelcomeCredits')
-      : null;
     let active = true;
-    let claimInFlight = false;
-    let claimAttempts = 0;
-    let claimRetryTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const claimWelcomeCreditsWithRetry = () => {
-      if (
-        !active ||
-        !firebaseUser.emailVerified ||
-        !welcomeCreditsCallable ||
-        claimInFlight ||
-        claimRetryTimer
-      ) {
-        return;
-      }
-
-      claimInFlight = true;
-      void welcomeCreditsCallable()
-        .then(() => {
-          claimAttempts = 0;
-        })
-        .catch(() => {
-          claimAttempts += 1;
-          if (active && claimAttempts < 3) {
-            claimRetryTimer = setTimeout(() => {
-              claimRetryTimer = null;
-              claimWelcomeCreditsWithRetry();
-            }, 1_000 * 2 ** (claimAttempts - 1));
-          }
-        })
-        .finally(() => {
-          claimInFlight = false;
-        });
-    };
-
+    const isCurrent = () => active && auth?.currentUser === firebaseUser && firebaseUser.emailVerified;
     const unsubscribe = onSnapshot(
-      userDocRef,
+      doc(db, 'users', firebaseUser.uid),
       (docSnap) => {
+        if (!isCurrent()) return;
         if (docSnap.exists()) {
           const data = docSnap.data();
           setUser({
-            uid: data.uid,
+            uid: firebaseUser.uid,
             email: data.email,
             displayName: data.displayName,
             photoURL: data.photoURL,
@@ -116,11 +106,9 @@ export function useAuth(): UseAuthReturn {
             createdAt: data.createdAt?.toDate() || new Date(),
             updatedAt: data.updatedAt?.toDate() || new Date(),
           });
-          if (
-            firebaseUser.emailVerified &&
-            data.welcomeCreditsGranted !== true
-          ) {
-            claimWelcomeCreditsWithRetry();
+          if (data.welcomeCreditsGranted !== true && !welcomeClaims.has(firebaseUser)) {
+            welcomeClaims.add(firebaseUser);
+            void claimWelcomeCredits(firebaseUser);
           }
         } else {
           // User document not yet created (Cloud Function may be running)
@@ -141,14 +129,16 @@ export function useAuth(): UseAuthReturn {
         setLoading(false);
       },
       (err) => {
+        if (!isCurrent()) return;
+        setUser(null);
         console.error('Error fetching user document:', err);
+        setError('profile');
         setLoading(false);
       }
     );
 
     return () => {
       active = false;
-      if (claimRetryTimer) clearTimeout(claimRetryTimer);
       unsubscribe();
     };
   }, [firebaseUser]);
@@ -159,7 +149,7 @@ export function useAuth(): UseAuthReturn {
     try {
       await signInWithGoogle();
     } catch (err) {
-      setError(getAuthErrorMessage(err));
+      setError(getAuthErrorKey(err));
       setLoading(false);
     }
   }, []);
@@ -170,7 +160,7 @@ export function useAuth(): UseAuthReturn {
     try {
       await signInWithEmail(email, password);
     } catch (err) {
-      setError(getAuthErrorMessage(err));
+      setError(getAuthErrorKey(err));
       setLoading(false);
     }
   }, []);
@@ -183,7 +173,7 @@ export function useAuth(): UseAuthReturn {
         await signUpWithEmail(email, password, displayName);
         return true;
       } catch (err) {
-        setError(getAuthErrorMessage(err));
+        setError(getAuthErrorKey(err));
         setLoading(false);
         return false;
       }
@@ -196,7 +186,7 @@ export function useAuth(): UseAuthReturn {
     try {
       await signOut();
     } catch (err) {
-      setError(getAuthErrorMessage(err));
+      setError(getAuthErrorKey(err));
     }
   }, []);
 

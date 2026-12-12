@@ -9,12 +9,12 @@ Use this skill when checking Dream Forge's agent-facing discovery surface.
 
 ## Resources
 
-- Robots policy: `https://dreamforge.app/robots.txt`
-- Sitemap: `https://dreamforge.app/sitemap.xml`
-- Homepage markdown alternate: `https://dreamforge.app/index.md`
-- Agent skills index: `https://dreamforge.app/.well-known/agent-skills/index.json`
-- MCP server card: `https://dreamforge.app/.well-known/mcp/server-card.json`
-- API catalog: `https://dreamforge.app/.well-known/api-catalog`
+- Robots policy: `https://dreamforge-66998.web.app/robots.txt`
+- Sitemap: `https://dreamforge-66998.web.app/sitemap.xml`
+- Homepage markdown alternate: `https://dreamforge-66998.web.app/index.md`
+- Agent skills index: `https://dreamforge-66998.web.app/.well-known/agent-skills/index.json`
+- MCP server card: `https://dreamforge-66998.web.app/.well-known/mcp/server-card.json`
+- API catalog: `https://dreamforge-66998.web.app/.well-known/api-catalog`
 
 ## WebMCP
 

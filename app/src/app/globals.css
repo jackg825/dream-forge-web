@@ -46,31 +46,31 @@
 :root {
   --font-system: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", "PingFang TC", "Noto Sans TC", Arial, sans-serif;
   --radius: 1rem;
-  --background: #f5f5f7;
-  --foreground: #1d1d1f;
+  --background: #faf8f4;
+  --foreground: #25231f;
   --card: #ffffff;
-  --card-foreground: #1d1d1f;
+  --card-foreground: #25231f;
   --popover: #ffffff;
-  --popover-foreground: #1d1d1f;
-  --primary: #006bd6;
-  --primary-text: #0066cc;
+  --popover-foreground: #25231f;
+  --primary: #bf421b;
+  --primary-text: #ac3814;
   --primary-foreground: #ffffff;
-  --secondary: #e8e8ed;
-  --secondary-foreground: #1d1d1f;
-  --muted: #ededf0;
-  --muted-foreground: #6e6e73;
-  --accent: #e8f2fc;
-  --accent-foreground: #0066cc;
+  --secondary: #efece6;
+  --secondary-foreground: #25231f;
+  --muted: #f2efe9;
+  --muted-foreground: #68635c;
+  --accent: #fce9df;
+  --accent-foreground: #ac3814;
   --destructive: #c93434;
-  --border: #dedee3;
-  --input: #b8b8be;
-  --ring: #0071e3;
-  --chart-1: #0071e3;
+  --border: #e6e0d8;
+  --input: #b9b1a7;
+  --ring: #df5428;
+  --chart-1: #df5428;
   --chart-2: #299b78;
-  --chart-3: #6e6e73;
+  --chart-3: #68635c;
   --chart-4: #bf6a25;
   --chart-5: #6776ac;
-  --accent-violet: #0071e3;
+  --accent-violet: #df5428;
   --accent-mint: #299b78;
   --accent-coral: #bf6a25;
   --accent-yellow: #a57712;
@@ -83,26 +83,26 @@
 }
 
 .dark {
-  --background: #101012;
-  --foreground: #f5f5f7;
-  --card: #1d1d1f;
-  --card-foreground: #f5f5f7;
-  --popover: #242426;
-  --popover-foreground: #f5f5f7;
-  --primary: #006bd6;
-  --primary-text: #66b3ff;
+  --background: #191816;
+  --foreground: #faf8f4;
+  --card: #25231f;
+  --card-foreground: #faf8f4;
+  --popover: #2d2925;
+  --popover-foreground: #faf8f4;
+  --primary: #bf421b;
+  --primary-text: #ff9e77;
   --primary-foreground: #ffffff;
-  --secondary: #303033;
-  --secondary-foreground: #f5f5f7;
-  --muted: #29292c;
-  --muted-foreground: #a1a1a6;
-  --accent: #17304b;
-  --accent-foreground: #66b3ff;
+  --secondary: #37332e;
+  --secondary-foreground: #faf8f4;
+  --muted: #302d28;
+  --muted-foreground: #bbb4a9;
+  --accent: #4a291d;
+  --accent-foreground: #ff9e77;
   --destructive: #ff6961;
-  --border: #38383c;
-  --input: #606065;
-  --ring: #2997ff;
-  --accent-violet: #2997ff;
+  --border: #423e37;
+  --input: #6a635b;
+  --ring: #ff9368;
+  --accent-violet: #ff9368;
   color-scheme: dark;
 }
 
@@ -117,7 +117,7 @@
   }
   button, input, textarea, select { font: inherit; }
   button:not(:disabled), [role="button"]:not([aria-disabled="true"]) { cursor: pointer; }
-  ::selection { background: #0071e326; }
+  ::selection { background: #df542826; }
   :focus-visible { outline: 3px solid var(--ring); outline-offset: 4px; }
 }
 
@@ -129,7 +129,6 @@
     margin-inline: auto;
     padding-inline: 32px;
   }
-  .store-section { padding-block: 64px; }
   .store-heading {
     font-size: clamp(28px, 3vw, 40px);
     font-weight: 600;
@@ -146,10 +145,11 @@
     text-transform: uppercase;
   }
   .store-card {
+    border: 1px solid var(--border);
     background: var(--card);
     color: var(--card-foreground);
     border-radius: 28px;
-    box-shadow: 0 4px 24px #00000005;
+    box-shadow: 0 2px 6px #39220d05;
   }
   .studio-shell { padding-block: 56px 80px; }
   .studio-page-title {
@@ -177,7 +177,6 @@
 
 @media (max-width: 639px) {
   .store-container, .studio-shell { padding-inline: 20px; }
-  .store-section { padding-block: 40px; }
   .studio-shell { padding-block: 36px 56px; }
   .studio-panel { padding: 20px; }
   .store-card { border-radius: 24px; }
@@ -256,7 +255,7 @@
   }
 }
 
-/* Text blue is independent of filled controls to retain contrast in both themes. */
+/* Keep text contrast independent of filled controls in both themes. */
 @layer utilities {
   .text-primary { color: var(--primary-text); }
   .hover\:text-primary:hover, .group:hover .group-hover\:text-primary { color: var(--primary-text); }

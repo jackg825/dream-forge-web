@@ -2,7 +2,7 @@
  * Meshy AI Provider
  *
  * Implements I3DProvider interface for Meshy AI API.
- * Uses meshy-6 (latest) by default for highest quality.
+ * Multi-image requests pin the successor to the retired Meshy 5.
  *
  * API Docs: https://docs.meshy.ai/en/api/image-to-3d
  */
@@ -30,6 +30,8 @@ export interface MeshGenerationOptions extends GenerationOptions {
 import type { MeshyTaskResponse, MeshyCreateTaskResponse } from './types';
 import { MESHY_API_BASE, MESHY_QUALITY_POLYCOUNT } from './types';
 import { mapMeshyTaskStatus, extractMeshyDownloads } from './mapper';
+
+const MULTI_IMAGE_MODEL = 'meshy-6-lite';
 
 export class MeshyProvider implements I3DProvider {
   readonly providerType: ProviderType = 'meshy';
@@ -65,7 +67,7 @@ export class MeshyProvider implements I3DProvider {
         `${MESHY_API_BASE}/image-to-3d`,
         {
           image_url: dataUri,
-          ai_model: 'latest',  // meshy-6
+          ai_model: 'latest',
           topology: 'triangle',
           target_polycount: polycount,
           should_remesh: true,
@@ -100,7 +102,6 @@ export class MeshyProvider implements I3DProvider {
    * Generate 3D model from multiple images
    *
    * Meshy supports 1-4 images for multi-image mode.
-   * Uses meshy-5 for mesh generation (required for multi-image).
    */
   async generateFromMultipleImages(
     imageBuffers: Buffer[],
@@ -133,7 +134,7 @@ export class MeshyProvider implements I3DProvider {
       const requestBody = imageUrls.length > 1
         ? {
             image_urls: imageUrls,
-            ai_model: 'meshy-5',  // Multi-image requires meshy-5 for mesh
+            ai_model: MULTI_IMAGE_MODEL,
             topology: 'triangle',
             target_polycount: polycount,
             should_remesh: true,
@@ -229,7 +230,7 @@ export class MeshyProvider implements I3DProvider {
       const requestBody = imageUrls.length > 1
         ? {
             image_urls: imageUrls,
-            ai_model: 'meshy-5',
+            ai_model: MULTI_IMAGE_MODEL,
             topology: 'triangle',
             ...(polycount && { target_polycount: polycount }),
             should_remesh: shouldRemesh,
@@ -312,7 +313,7 @@ export class MeshyProvider implements I3DProvider {
       const requestBody = limitedUrls.length > 1
         ? {
             image_urls: limitedUrls,
-            ai_model: 'meshy-5',
+            ai_model: MULTI_IMAGE_MODEL,
             topology: 'triangle',
             ...(polycount && { target_polycount: polycount }),
             should_remesh: shouldRemesh,

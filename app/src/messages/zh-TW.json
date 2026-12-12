@@ -41,8 +41,8 @@
     "explore": "探索功能"
   },
   "admin": {
-    "dashboard": "管理面板",
-    "pipelines": "生成管理",
+    "dashboard": "會員",
+    "pipelines": "生成紀錄",
     "returnToUser": "返回一般模式",
     "providerBalances": "API 餘額",
     "totalUsers": "總用戶數",
@@ -70,7 +70,11 @@
       "done": "{count} 完成",
       "pending": "{count} 處理中",
       "failed": "{count} 失敗"
-    }
+    },
+    "search": "搜尋",
+    "searchByUser": "使用者 ID",
+    "pipelineCount": "共 {count} 件作品",
+    "noPipelines": "找不到符合條件的作品"
   },
   "settingsPage": {
     "title": "設定",
@@ -90,7 +94,7 @@
   "auth": {
     "welcomeBack": "歡迎回來",
     "createYourAccount": "建立您的帳號",
-    "transformPhotos": "將照片轉換成 3D 模型",
+    "transformPhotos": "儲存雲端作品，隨時換裝置接著做。",
     "tabSignIn": "登入",
     "tabSignUp": "建立帳號",
     "nameOptional": "名稱（選填）",
@@ -106,7 +110,23 @@
     "backToHome": "返回首頁",
     "signInToUpload": "登入以上傳照片",
     "newUsersGet3Credits": "新用戶可獲得 3 點免費點數",
-    "signInToGenerate": "登入以開始生成 3D 模型"
+    "signInToGenerate": "登入以開始生成 3D 模型",
+    "errors": {
+      "email-already-in-use": "這個信箱已註冊，請直接登入。",
+      "invalid-email": "請輸入有效的電子郵件地址。",
+      "operation-not-allowed": "目前無法使用此登入方式。",
+      "weak-password": "密碼至少需要六個字元。",
+      "user-disabled": "這個帳號已停用。",
+      "invalid-credential": "請確認信箱和密碼是否正確。",
+      "popup-closed-by-user": "登入視窗已關閉，請再試一次。",
+      "popup-blocked": "請允許彈出式視窗後再試一次。",
+      "network-request-failed": "請檢查網路連線後再試一次。",
+      "email-not-verified": "已寄出新的驗證連結，請先完成信箱驗證再登入。",
+      "too-many-requests": "嘗試次數過多，請稍後再試。",
+      "unavailable": "目前無法登入，請稍後再試。",
+      "profile": "無法載入帳號資料，請重新整理頁面再試一次。",
+      "unknown": "無法完成操作，請再試一次。"
+    }
   },
   "home": {
     "badge": "AI 驅動 3D 生成",
@@ -262,32 +282,32 @@
   },
   "dashboard": {
     "welcomeBack": "歡迎回來，{name}",
-    "subtitle": "將照片轉換成精美的 3D 模型",
+    "subtitle": "從新照片開始，或繼續製作已儲存的作品。",
     "availableCredits": "可用點數",
     "totalGenerations": "總生成次數",
     "modelsCreated": "已建立的 3D 模型",
-    "creditEquation": "點數依步驟與供應商計費",
+    "creditEquation": "每個步驟分別計費，生成前可先確認所需點數。",
     "createNewModel": "建立新模型",
     "uploadAndTransform": "上傳照片，轉換成 3D 模型",
     "newGeneration": "新增生成",
     "quickGeneration": "快速",
     "advancedFlow": "進階",
-    "startCreating": "開始建立",
-    "recentGenerations": "最近生成",
-    "recentDescription": "您最新的 3D 模型作品",
+    "startCreating": "新增作品",
+    "recentGenerations": "最近的作品",
+    "recentDescription": "開啟作品查看進度。",
     "viewAll": "查看全部",
     "noGenerationsYet": "尚無生成紀錄",
     "createFirstModel": "建立您的第一個 3D 模型"
   },
   "history": {
-    "title": "生成歷史紀錄",
-    "subtitle": "查看及管理您的 3D 模型生成紀錄",
-    "newGeneration": "新增生成",
+    "title": "作品記錄",
+    "subtitle": "開啟雲端作品，核對各個視角或繼續製作。",
+    "newGeneration": "新增作品",
     "filter": {
       "all": "全部",
       "completed": "已完成",
       "processing": "處理中",
-      "pending": "等待中",
+      "pending": "待確認",
       "failed": "失敗"
     },
     "noGenerations": "尚無生成紀錄",
@@ -298,7 +318,8 @@
     "pagination": {
       "previous": "上一頁",
       "next": "下一頁"
-    }
+    },
+    "loadError": "無法載入作品，請檢查網路連線後再試一次。"
   },
   "viewer": {
     "title": "3D 模型檢視器",
@@ -319,13 +340,31 @@
       "views": "視角",
       "model": "模型",
       "download": "下載",
-      "done": "完成"
+      "done": "儲存"
     },
     "estimatedTime": {
       "fine": "精細品質 約 3 分鐘",
       "standard": "標準品質 約 2 分鐘",
       "draft": "草稿品質 約 1 分鐘"
-    }
+    },
+    "errorBoundary": {
+      "cannotLoadModel": "無法載入 3D 模型",
+      "urlExpired": "模型連結已過期，請重新整理頁面",
+      "loadError": "載入時發生錯誤，請稍後再試",
+      "retry": "重試"
+    },
+    "lighting": {
+      "spotlight": "聚光燈",
+      "ambient": "環境光",
+      "color": "色彩",
+      "presetColors": "預設色彩",
+      "custom": "自訂:",
+      "reset": "重設"
+    },
+    "angleSphere": {
+      "dragToAdjust": "拖曳調整角度"
+    },
+    "modelUnavailable": "暫時無法取得模型檔案，請重新整理頁面再試一次。"
   },
   "status": {
     "pending": "排隊中...",
@@ -344,37 +383,50 @@
     }
   },
   "preview": {
-    "title": "3D 模型預覽工具",
-    "subtitle": "上傳 STL、OBJ、GLB 或 GLTF 檔案進行預覽",
+    "title": "3D 模型預覽",
+    "subtitle": "旋轉模型、查看線框，或切換剖面檢查內部結構。",
     "loadingModel": "載入模型中...",
     "loadingViewer": "載入檢視器中...",
     "failedToLoad": "無法載入模型",
     "tryAnotherFile": "請嘗試其他檔案",
-    "uploadAnotherFile": "上傳其他檔案",
+    "uploadAnotherFile": "開啟其他檔案",
     "screenshot": {
       "success": "截圖已下載。",
       "error": "無法建立截圖，請再試一次。"
     },
-    "unsupportedFormat": "不支援的檔案格式。請上傳 STL、OBJ、GLB 或 GLTF 檔案。",
+    "unsupportedFormat": "請選擇 STL、OBJ、GLB 或 GLTF 檔案。",
     "dropZone": {
-      "clickToUpload": "點擊上傳",
-      "orDragDrop": "或拖放檔案",
+      "clickToUpload": "選擇檔案",
+      "orDragDrop": "或將模型拖曳到這裡",
       "title": "拖放 3D 模型檔案",
       "orClick": "或點擊選擇檔案",
-      "supportedFormats": "支援 STL、OBJ、GLB、GLTF（最大 100MB）",
-      "maxSize": "最大 50MB"
+      "supportedFormats": "STL、OBJ、GLB、GLTF · 上限 100 MB",
+      "maxSize": "上限 100 MB"
     },
     "tips": {
       "title": "操作提示",
       "rotate": "左鍵拖曳：旋轉視角",
       "zoom": "滾輪：縮放",
       "pan": "Shift + 拖曳：平移",
-      "clipping": "使用剖面工具查看模型內部"
+      "clipping": "使用剖面工具查看模型內部",
+      "touch": "單指拖曳可旋轉，雙指開合可縮放，雙指拖曳可平移。"
     },
     "cta": {
-      "title": "需要生成 3D 模型？",
-      "description": "使用 AI 自動從照片生成可 3D 列印的模型",
-      "button": "開始生成"
+      "title": "手邊只有照片？",
+      "description": "先預覽不同角度的圖片，確認後再生成 3D 模型。",
+      "button": "從照片開始"
+    },
+    "localFileHint": "檔案只會在此裝置開啟。glTF 須內嵌所有資源，也可匯出成單一 GLB 檔。",
+    "fileTooLarge": "請選擇 100 MB 以下的檔案。",
+    "invalidModel": "無法讀取模型網格。請檢查檔案，並將所有資源內嵌在同一檔案中。",
+    "cameraViews": {
+      "title": "視角",
+      "perspective": "3D",
+      "front": "正面",
+      "back": "背面",
+      "left": "左側",
+      "right": "右側",
+      "top": "頂部"
     }
   },
   "download": {
@@ -384,12 +436,12 @@
     "otherFormats": "其他格式",
     "textures": "材質貼圖",
     "downloadButton": "下載",
-    "downloadStl": "下載 STL (3D列印)",
+    "downloadStl": "下載 STL",
     "loadingModel": "載入模型中...",
     "converting": "轉換中...",
     "downloadComplete": "下載完成",
     "conversionFailed": "轉換失敗",
-    "stlFormat": "3D列印格式（前端轉換）",
+    "stlFormat": "僅含幾何形狀。列印前請確認比例與模型是否適合列印。",
     "format": {
       "glb": {
         "label": "GLB",
@@ -405,11 +457,15 @@
       },
       "stl": {
         "label": "STL",
-        "description": "3D模型 - 3D列印推薦"
+        "description": "僅含幾何形狀。列印前請確認比例與模型是否適合列印。"
       },
       "usdz": {
         "label": "USDZ",
         "description": "3D模型 - iOS AR"
+      },
+      "gltf": {
+        "label": "GLTF",
+        "description": "3D 模型"
       }
     },
     "textureType": {
@@ -430,7 +486,8 @@
       "title": "3D 列印優化",
       "button": "優化以便列印",
       "downloadOptimized": "下載優化後的 STL"
-    }
+    },
+    "failed": "下載失敗，請重新整理頁面再試一次。"
   },
   "optimize": {
     "title": "3D 列印優化",
@@ -482,7 +539,8 @@
     "width": "X（寬）",
     "height": "Y（高）",
     "depth": "Z（深）",
-    "uploadHint": "上傳模型以查看資訊"
+    "uploadHint": "上傳模型以查看資訊",
+    "sourceUnitsHint": "尺寸依原始檔案的座標單位顯示，列印前請確認實際比例。"
   },
   "clipping": {
     "title": "切面預覽",
@@ -524,7 +582,8 @@
     "noTextureData": "無材質資料",
     "lighting": "燈光",
     "lightingControl": "燈光控制",
-    "arPreview": "AR 預覽"
+    "arPreview": "AR 預覽",
+    "original": "原始外觀"
   },
   "credits": {
     "badge": "{count} 點",
@@ -551,8 +610,8 @@
   },
   "pipeline": {
     "steps": {
-      "prepareImages": "準備圖片",
-      "generateMesh": "生成網格",
+      "prepareImages": "製作視圖",
+      "generateMesh": "3D 建模",
       "generateTexture": "生成貼圖",
       "printDelivery": "列印與配送"
     },
@@ -586,7 +645,8 @@
         "retryable": "可重試：",
         "failedStep": "失敗步驟：",
         "originalError": "原始錯誤："
-      }
+      },
+      "history": "作品紀錄"
     },
     "completion": {
       "createNew": "創建新作品",
@@ -608,12 +668,13 @@
       "meshViewsLabel": "網格視圖"
     },
     "images": {
-      "meshImages": "網格用圖片",
+      "meshImages": "核對四面圖",
       "referenceImages": "參考圖片",
       "regenerate": "重新生成",
-      "remaining": "剩餘 {count} 次",
+      "remaining": "可再修正 {count} 次",
       "limitReached": "已達上限",
-      "defaultMeshStyle": "7色優化"
+      "defaultMeshStyle": "7色優化",
+      "reviewOnly": "此組圖片不含修正"
     },
     "angles": {
       "front": "正面",
@@ -670,7 +731,7 @@
     },
     "buttons": {
       "generateViewsWithCredits": "生成多視角圖片 ({credits} 點)",
-      "nextStepWithCredits": "下一步: 生成 3D 網格 ({credits} 點)",
+      "nextStepWithCredits": "開始 3D 建模 · {credits} 點",
       "generating": "生成中...",
       "processing": "處理中...",
       "pleaseSignIn": "請先登入以上傳圖片",
@@ -692,7 +753,29 @@
     "styles": {
       "reanalyzeRequired": "風格已變更，需要重新分析以套用新風格",
       "reanalyze": "重新分析"
-    }
+    },
+    "costEstimate": {
+      "total": "完整生成預估：視角 {views} 點＋3D {mesh} 點＝{total} 點",
+      "details": "每一步分開計點。更換方案會改變預估點數。",
+      "shortfall": "你有 {credits} 點，距完整生成還差 {missing} 點。目前尚未開放加值。"
+    },
+    "recoverableError": "上次操作未完成。已儲存的作品仍在，請檢查連線或調整後重試。",
+    "viewPreview": {
+      "title": "確認外觀與細節",
+      "description": "放大對照原圖與輔助視角，再決定是否生成 3D。",
+      "angles": "選擇視角",
+      "original": "原始照片",
+      "open": "放大檢視{angle}",
+      "checklist": "確認輪廓、重要配件、左右及背面一致；AI 補出的不可見細節可能與實物不同。",
+      "fixView": "只修正這個視角"
+    },
+    "confirmViews": "要花 {credits} 點重新製作整組視圖嗎？",
+    "confirmMesh": "已核對四個角度嗎？確定後將使用 {credits} 點開始 3D 建模。",
+    "confirmRetry": "要使用 {credits} 點重試這個步驟嗎？",
+    "options": "模型與品質",
+    "confirm": "確認",
+    "replaceViews": "重做整組視圖 · {credits} 點",
+    "reviewCharge": "確認使用點數"
   },
   "selectors": {
     "imageProcessingMode": "圖片處理模式",
@@ -707,7 +790,7 @@
   "regenerate": {
     "dialog": {
       "title": "重新生成 {angle} {type} 視圖",
-      "description": "您可以提供額外指示來調整生成結果，或留空直接重新生成。",
+      "description": "只調整這個角度。每件作品最多可試 4 次，生成失敗也會占用次數。",
       "hintLabel": "額外指示（可選）",
       "hintPlaceholder": "例如：「耳朵要更明顯」或「保持原本的顏色」",
       "charCount": "{count}/100 字元",
@@ -810,25 +893,6 @@
     "completed": "完成",
     "failed": "失敗"
   },
-  "viewer": {
-    "errorBoundary": {
-      "cannotLoadModel": "無法載入 3D 模型",
-      "urlExpired": "模型連結已過期，請重新整理頁面",
-      "loadError": "載入時發生錯誤，請稍後再試",
-      "retry": "重試"
-    },
-    "lighting": {
-      "spotlight": "聚光燈",
-      "ambient": "環境光",
-      "color": "色彩",
-      "presetColors": "預設色彩",
-      "custom": "自訂:",
-      "reset": "重設"
-    },
-    "angleSphere": {
-      "dragToAdjust": "拖曳調整角度"
-    }
-  },
   "resetDialog": {
     "clearAndRestart": "清除並重新開始",
     "title": "返回「{step}」步驟",
@@ -876,308 +940,6 @@
     "retry": "重試",
     "viewProgress": "查看進度",
     "continue": "繼續"
-  },
-  "landing": {
-    "store": {
-      "intro": "DreamForge",
-      "offer": "新帳號享 3 點免費點數，從你的第一張照片開始。",
-      "explore": "探索創作風格",
-      "original": "原貌重現",
-      "bobblehead": "搖頭公仔",
-      "chibi": "Q 版角色",
-      "cartoon": "卡通角色",
-      "emoji": "表情公仔",
-      "preview": "3D 預覽",
-      "latest": "創作，從這裡開始。",
-      "latestSub": "讓喜歡的事物，有了新模樣。",
-      "photoLabel": "照片轉 3D",
-      "photoTitle": "一張照片。\n全新維度。",
-      "photoDescription": "重現細節，探索每一個角度。",
-      "figureLabel": "你的風格，你的創作",
-      "figureTitle": "小小角色。\n大大個性。",
-      "figureDescription": "用喜歡的風格，重新詮釋你的靈感。",
-      "start": "開始創作",
-      "seeResult": "看看轉換效果",
-      "stylesTitle": "選個風格。",
-      "stylesSubtitle": "把想像，變成你的模樣。",
-      "styleLink": "探索風格",
-      "comparison": "從照片，看見更多。",
-      "comparisonSub": "移動滑桿，探索原始照片與 3D 渲染的差異。",
-      "before": "原始照片",
-      "after": "3D 渲染",
-      "compareLabel": "照片與 3D 渲染比較",
-      "compareValue": "顯示 {value}% 3D 渲染",
-      "viewSample": "查看作品範例"
-    },
-    "hero": {
-      "badge": "AI 驅動的照片轉 3D",
-      "title1": "想像，",
-      "title2": "有了形狀。",
-      "subtitle": "從一張照片，到一件屬於你的 3D 創作。讓每個靈感，多一個維度。",
-      "cta": "免費開始創作",
-      "ctaSecondary": "查看範例",
-      "stat1": "免費點數起步",
-      "stat2": "AI 輔助視角",
-      "stat3": "介面語言",
-      "stat4": "瀏覽器預覽",
-      "journey": {
-        "photo": "上傳照片",
-        "model": "生成模型",
-        "deliver": "預覽與下載"
-      }
-    },
-    "showcase": {
-      "badge": "實際效果",
-      "title": "照片轉 3D 魔法",
-      "subtitle": "拖動滑桿，查看照片到 3D 模型的轉變",
-      "categories": {
-        "collectible": "收藏品",
-        "decor": "居家裝飾",
-        "product": "產品",
-        "art": "藝術雕塑",
-        "character": "角色",
-        "environment": "場景",
-        "concept": "概念"
-      },
-      "examples": {
-        "puppy": {
-          "before": "原始小狗照片",
-          "after": "3D 渲染小狗",
-          "description": "可愛小狗公仔轉換為 3D，栩栩如生"
-        },
-        "vase": {
-          "before": "原始多肉盆栽照片",
-          "after": "3D 渲染多肉盆栽",
-          "description": "精緻多肉植物盆栽，可直接 3D 列印"
-        },
-        "racecar": {
-          "before": "原始賽車照片",
-          "after": "3D 渲染賽車",
-          "description": "精細賽車模型轉換為可列印 3D"
-        },
-        "sculpture": {
-          "before": "原始雕塑照片",
-          "after": "3D 渲染雕塑",
-          "description": "古典雕塑完整呈現於 3D"
-        }
-      },
-      "dragToRotate": "拖曳旋轉 3D 模型"
-    },
-    "howItWorks": {
-      "badge": "簡單流程",
-      "title": "如何使用",
-      "subtitle": "三個簡單步驟，將照片轉換為 3D 模型",
-      "timeLabel": "生成時間依供應商而異",
-      "steps": {
-        "upload": {
-          "title": "上傳照片",
-          "description": "上傳任何物品的照片。清晰、光線充足的圖片效果最佳。"
-        },
-        "process": {
-          "title": "AI 處理",
-          "description": "AI 分析您的照片，自動生成精細的 3D 模型。"
-        },
-        "download": {
-          "title": "下載使用",
-          "description": "先在 3D 檢視器確認結果，再下載目前提供的 GLB 模型繼續使用。"
-        }
-      }
-    },
-    "features": {
-      "badge": "強大功能",
-      "title": "您所需要的一切",
-      "subtitle": "為創作者設計的專業級 3D 生成工具",
-      "items": {
-        "fast": {
-          "title": "清楚的生成進度",
-          "description": "依序完成圖片分析、輔助視角與 3D 重建；實際處理時間依服務而異。",
-          "subtext": "進度會儲存在工作區"
-        },
-        "formats": {
-          "title": "3D 預覽與 GLB",
-          "description": "直接在瀏覽器檢視結果，並下載生成的 GLB 模型。"
-        },
-        "printing": {
-          "title": "網格檢查",
-          "description": "下載前先檢視生成網格，再進行後續編輯或列印準備。"
-        },
-        "quality": {
-          "title": "品質選項",
-          "description": "根據需求和時間選擇草稿、標準或精細品質。"
-        },
-        "secure": {
-          "title": "安全私密",
-          "description": "檔案依帳號隔離，並透過驗證或限時網址提供存取。"
-        },
-        "global": {
-          "title": "多語系支援",
-          "description": "提供英文和繁體中文，更多語言即將推出。"
-        }
-      }
-    },
-    "useCases": {
-      "badge": "適用對象",
-      "title": "為創作者打造",
-      "subtitle": "無論您是業餘愛好者還是專業人士，DreamForge 都能幫助您實現創意",
-      "items": {
-        "creator": {
-          "title": "創作者",
-          "description": "上傳您的 3D 模型，從全球用戶的下載和列印訂單中獲取收益"
-        },
-        "hobbyist": {
-          "title": "愛好者",
-          "description": "將收藏品和紀念品轉換為 3D 模型，用於保存或重製"
-        },
-        "maker": {
-          "title": "3D 列印玩家",
-          "description": "從參考照片創建自訂模型，用於下一個列印專案"
-        },
-        "artist": {
-          "title": "數位藝術家",
-          "description": "以照片轉 3D 作為 3D 藝術和設計的起點"
-        },
-        "gamer": {
-          "title": "遊戲開發者",
-          "description": "快速從照片生成 3D 素材，用於遊戲開發和原型製作"
-        },
-        "educator": {
-          "title": "教育工作者",
-          "description": "創建真實物品的 3D 模型，用於互動學習體驗"
-        },
-        "seller": {
-          "title": "電商賣家",
-          "description": "生成 3D 產品視圖，提升線上購物體驗"
-        }
-      }
-    },
-    "pricing": {
-      "badge": "簡單定價",
-      "title": "點數方案預覽",
-      "subtitle": "提供 3 點體驗輔助視角；付費加值功能即將推出。",
-      "popular": "最受歡迎",
-      "perPack": "/ 套餐",
-      "credits": "點數",
-      "comingSoon": "即將推出",
-      "note": "",
-      "plans": {
-        "free": {
-          "name": "免費方案",
-          "freeFeature1": "3 點體驗輔助視角",
-          "freeFeature2": "引導式照片分析",
-          "freeFeature3": "四個 AI 輔助視角",
-          "freeFeature4": "生成 3D 網格需要額外點數",
-          "cta": "免費開始"
-        },
-        "starter": {
-          "name": "入門套餐",
-          "starterFeature1": "20 點",
-          "starterFeature2": "GLB 下載",
-          "starterFeature3": "優先處理",
-          "starterFeature4": "Email 支援",
-          "starterFeature5": "加值功能上線通知",
-          "cta": "購買入門套餐"
-        },
-        "pro": {
-          "name": "專業套餐",
-          "proFeature1": "80 點",
-          "proFeature2": "GLB 下載",
-          "proFeature3": "優先處理",
-          "proFeature4": "優先支援",
-          "proFeature5": "加值功能上線通知",
-          "cta": "購買專業套餐"
-        }
-      }
-    },
-    "printService": {
-      "badge": "實體列印 · 即將推出",
-      "title": "實體列印服務開發中",
-      "subtitle": "此區預覽規劃中的尺寸、材質與配送體驗；目前尚未開放訂購與付款。",
-      "previewTitle": "實際生成範例預覽",
-      "visualCaption": "專業列印品質",
-      "statusReady": "概念預覽",
-      "worldwide": "配送規劃中",
-      "sizesTitle": "尺寸選擇",
-      "sizes": {
-        "small": "小型",
-        "medium": "中型",
-        "large": "大型"
-      },
-      "materialsTitle": "材質選項",
-      "materials": {
-        "pla": {
-          "name": "PLA 環保塑料",
-          "desc": "耐用、環保，適合一般擺設"
-        },
-        "resin": {
-          "name": "高精細樹脂",
-          "desc": "細節豐富，表面光滑"
-        }
-      },
-      "features": {
-        "quality": "規劃中的列印品質選項",
-        "packaging": "規劃中的包裝保護",
-        "worldwide": "配送地區尚待公布",
-        "tracking": "規劃中的物流追蹤"
-      },
-      "startingFrom": "開放狀態",
-      "comingSoon": "即將推出",
-      "perModel": "/ 每件",
-      "shippingIncluded": "上線資訊將另行公布",
-      "cta": "實體列印即將推出",
-      "trustNote": "目前尚未開放訂購、付款與配送"
-    },
-    "finalCta": {
-      "badge": "準備好了嗎？",
-      "title": "立即開始轉換您的照片",
-      "subtitle": "加入已在使用 DreamForge 將創意變為 3D 現實的創作者行列",
-      "cta": "建立您的第一個模型",
-      "trust": "無需信用卡 • 3 點免費開始"
-    },
-    "creatorHub": {
-      "badge": "即將推出",
-      "title": "創作者中心",
-      "subtitle": "分享您的創作，讓全世界看見",
-      "connector": "創作者 ↔ 消費者",
-      "forCreators": {
-        "title": "創作者專區",
-        "subtitle": "將創意轉化為收入",
-        "upload": {
-          "title": "上傳販售",
-          "description": "上架您的 3D 模型，提供數位下載或實體列印"
-        },
-        "earn": {
-          "title": "賺取分潤",
-          "description": "用戶下載或列印時，您即可獲得收益"
-        },
-        "analytics": {
-          "title": "追蹤成效",
-          "description": "查看下載數、收益和受眾分析"
-        }
-      },
-      "forCollectors": {
-        "title": "消費者專區",
-        "subtitle": "探索獨特 3D 創作",
-        "discover": {
-          "title": "瀏覽作品庫",
-          "description": "探索來自優秀創作者的精選 3D 模型"
-        },
-        "options": {
-          "title": "免費與付費",
-          "description": "下載免費模型或解鎖付費精品設計"
-        },
-        "print": {
-          "title": "一鍵列印",
-          "description": "訂購實體列印，直送到府"
-        }
-      }
-    },
-    "footer": {
-      "generate": "生成模型",
-      "preview": "預覽工具",
-      "dashboard": "儀表板",
-      "pricing": "定價",
-      "rights": "版權所有。"
-    }
   },
   "create": {
     "title": "進階流程",
@@ -1420,7 +1182,6 @@
     "credits": "{count} 點"
   },
   "resolution": {
-    "title": "生成解析度",
     "512": {
       "label": "標準 512³",
       "description": "適合一般用途"
@@ -1429,6 +1190,7 @@
       "label": "高解析度 1024³",
       "description": "更多細節，適合精密模型"
     },
+    "title": "生成解析度",
     "tip": "建議：一般用途選擇 512³，需要精細細節時選擇 1024³"
   },
   "providerOptions": {
@@ -1502,7 +1264,7 @@
       },
       "noOrders": "尚無訂單",
       "noOrdersFiltered": "沒有符合的訂單",
-      "startOrdering": "訂購您的第一個 3D 列印品",
+      "startOrdering": "目前尚未開放新列印訂單，已有的訂單仍可在這裡查詢。",
       "tryAdjustingFilter": "請嘗試調整篩選條件",
       "item": "件商品",
       "items": "件商品",
@@ -1510,7 +1272,8 @@
       "pagination": {
         "previous": "上一頁",
         "next": "下一頁"
-      }
+      },
+      "loadError": "無法載入訂單，請再試一次。"
     },
     "orderDetails": {
       "title": "訂單",
@@ -1537,6 +1300,16 @@
       "confirmCancel": "是，取消訂單",
       "notFound": "找不到訂單",
       "notFoundDescription": "您查詢的訂單不存在，或您沒有檢視權限。"
+    },
+    "status": {
+      "pending": "待確認",
+      "confirmed": "已確認",
+      "printing": "列印中",
+      "quality_check": "品質檢查",
+      "shipping": "配送中",
+      "delivered": "已送達",
+      "cancelled": "已取消",
+      "refunded": "已退款"
     }
   },
   "adminOrders": {
@@ -1610,13 +1383,42 @@
       "notesPlaceholder": "內部備註（客戶不可見）",
       "updateStatusButton": "更新狀態",
       "addTracking": "新增物流資訊",
-      "addTrackingButton": "新增物流"
+      "addTrackingButton": "新增物流",
+      "trackingRequired": "請填寫物流商和追蹤編號。",
+      "invalidUrl": "請填寫完整的 HTTP 或 HTTPS 追蹤網址。",
+      "confirm": "確認變更訂單 {id}？",
+      "confirmButton": "確認變更",
+      "deliveredNote": "標記送達後，系統可能會發放獎勵點數給客戶。",
+      "refundNote": "這只會更新退款狀態，款項需另行退還。",
+      "cancelledNote": "取消後無法將這筆訂單恢復為製作中。",
+      "editTracking": "更新物流資訊",
+      "error": "無法確認更新結果，請先重新查詢訂單狀態。",
+      "review": "檢查變更",
+      "note": "備註（選填）"
+    },
+    "all": "全部訂單",
+    "summary": "訂單概況",
+    "loadError": "無法載入訂單，請重新整理。",
+    "statsError": "無法載入統計數據，請重新整理。",
+    "noPending": "目前沒有待確認的訂單。",
+    "updated": "已更新訂單 {id}。",
+    "range": "第 {start}–{end} 筆，共 {total} 筆",
+    "refine": "請依狀態縮小查詢範圍。",
+    "items": "{count} 件",
+    "view": "訂單顯示方式",
+    "model": "模型",
+    "payment": {
+      "pending": "待付款",
+      "processing": "付款處理中",
+      "completed": "已付款",
+      "failed": "付款失敗",
+      "refunded": "已退款"
     }
   },
   "adminSettings": {
     "print": {
       "title": "列印設定",
-      "subtitle": "設定 3D 列印的材質、尺寸、顏色和價格",
+      "subtitle": "設定美元價格，查看目前可用的列印選項。",
       "refresh": "重新整理",
       "tabs": {
         "pricing": "價格",
@@ -1625,18 +1427,24 @@
         "colors": "顏色"
       },
       "pricing": {
-        "title": "價格矩陣",
-        "description": "設定每種材質和尺寸組合的價格",
+        "title": "列印價格（美元）",
+        "description": "依照尺寸設定價格。設為 0 會停用該規格的訂購功能。",
         "material": "材質",
         "save": "儲存價格",
         "success": "價格已儲存。",
-        "error": "無法儲存價格，請再試一次。"
+        "error": "無法儲存價格，請再試一次。",
+        "invalid": "請輸入 0 到 1,000,000，最多兩位小數。",
+        "discard": "捨棄變更",
+        "review": "檢查變更（{count}）",
+        "confirm": "儲存以下價格？",
+        "disabled": "停止接單",
+        "reloadError": "已儲存價格，但無法重新載入。請重新整理以確認最新價格。",
+        "conflict": "頁面開啟後價格已變更。請重新整理並核對價格後再儲存。"
       },
       "materials": {
         "title": "列印材質",
-        "description": "可用的 3D 列印材質選項",
-        "name": "材質",
         "description": "說明",
+        "name": "材質",
         "maxColors": "最多顏色",
         "estimatedDays": "預估天數",
         "available": "啟用",
@@ -1654,7 +1462,12 @@
         "title": "顏色選項",
         "description": "可用的列印顏色選項",
         "editNote": "顏色設定由 Firebase 管理。如需修改請聯繫管理員。"
-      }
+      },
+      "loadError": "無法載入列印設定，請重新整理。",
+      "empty": "目前沒有可用的選項。",
+      "catalog": "可用的列印選項",
+      "days": "{count} 天",
+      "colorsCount": "最多 {count} 色"
     }
   },
   "progress": {
@@ -1737,5 +1550,152 @@
       "credits": "{count} 點",
       "optional": "(可選)"
     }
+  },
+  "operations": {
+    "workspace": "DreamForge · 管理中心",
+    "admin": "會員管理",
+    "adminInfo": "查詢帳戶與交易明細，調整會員方案和點數。",
+    "pipelines": "生成紀錄",
+    "pipelinesInfo": "找出需要處理的作品，比對視角並檢查生成結果。",
+    "orders": "訂單管理",
+    "ordersInfo": "確認待處理訂單，追蹤製作與出貨進度。",
+    "print": "列印設定",
+    "printInfo": "管理實體列印的選項與計價方式。",
+    "access": "正在確認管理權限…",
+    "statsError": "無法取得統計，請重新整理。",
+    "activeJobs": "{count} 處理中",
+    "search": "在本頁找姓名、信箱或 ID",
+    "membersError": "無法更新會員，請重新整理後再操作。",
+    "manager": "管理員",
+    "free": "免費方案",
+    "premium": "進階方案",
+    "credits": "{amount, number} 點",
+    "none": "本頁沒有符合條件的會員。",
+    "balancesError": "無法取得供應商額度。",
+    "previous": "上一頁",
+    "next": "下一頁",
+    "limit": "系統僅支援查詢起點在 1,000 筆以內的分頁。",
+    "txError": "無法載入交易紀錄。",
+    "retry": "重試",
+    "noTx": "尚無交易紀錄。",
+    "consume": "消費",
+    "purchase": "購買",
+    "bonus": "獎勵",
+    "adjustment": "調整",
+    "generations": "生成 {count} 次",
+    "joined": "加入日期 {date}",
+    "changeError": "無法確認更新結果，請先重新整理並核對餘額與交易紀錄，避免重複調整。",
+    "close": "關閉",
+    "verify": "確認變更 · {action}",
+    "downgrade": "改為免費方案會一併移除現有訂閱資料。",
+    "cancel": "返回",
+    "confirm": "確認變更",
+    "saving": "儲存中…",
+    "changed": "已更新帳戶。",
+    "action": "帳戶操作",
+    "add": "加點",
+    "deduct": "扣點",
+    "plan": "方案",
+    "switch": "改為{tier}",
+    "amount": "調整點數",
+    "badAmount": "請輸入正整數，扣點不可超過餘額。",
+    "optional": "原因（選填）",
+    "reason": "扣點原因（必填）",
+    "review": "核對變更",
+    "history": "交易紀錄"
+  },
+  "studio": {
+    "local": "照片工作室",
+    "sample": "範例 · Champ",
+    "cloud": "雲端工作室",
+    "cloudLink": "改用點數在雲端生成",
+    "cloudInfo": "登入上傳照片後，系統會分析造型。每一步生成前都能先核對內容和點數。",
+    "photoStep": "選照片",
+    "designStep": "設計",
+    "reviewStep": "核對",
+    "photoTitle": "從一張照片開始",
+    "photoInfo": "挑一張主體清楚、全身入鏡的照片。工作室會準備好製作四面圖的指令，讓你用自己的 Codex 訂閱生成。",
+    "format": "可拖放 JPG、PNG 或 WebP，最大 20 MB",
+    "designTitle": "用 Codex 設計公仔",
+    "designInfo": "把指令貼到 Codex，附上同一張照片。儲存生成的正方形圖片，再回來匯入。",
+    "features": "想保留的特色（選填）",
+    "placeholder": "例如紅色背包、藍色吊牌",
+    "copy": "複製 Codex 指令",
+    "copied": "已複製 · 再複製一次",
+    "prompt": "查看完整指令",
+    "manual": "請手動複製下方指令。",
+    "import": "匯入四面圖",
+    "change": "更換照片",
+    "importInfo": "匯入後會自動拆圖。上排應為正面、背面，下排依序朝左、朝右。",
+    "reviewTitle": "核對四個角度",
+    "reviewInfo": "對照原照，檢查每個角度的姿勢、花紋和配件。確認造型一致後，再交給建模工具。",
+    "switch": "比對原照與四面圖",
+    "replace": "替換{angle}",
+    "resplit": "重新匯入四面圖",
+    "newPhoto": "換照片重做",
+    "download": "下載四面圖",
+    "contains": "ZIP 包含四張建模參考圖與檔案清單。此步驟不會生成 3D 檔或送印。",
+    "again": "再次下載",
+    "done": "已開始下載。解壓縮後，可將圖片帶到支援多視角的建模工具。",
+    "invalid": "請選擇可讀取且不超過 20 MB 的 JPG、PNG 或 WebP。",
+    "sheetSize": "請選擇邊長 1024 至 4096 像素、尺寸為偶數的正方形四面圖。",
+    "viewSize": "單張視圖須為邊長 512 至 2048 像素的正方形。",
+    "downloadError": "打包失敗，請再試一次。",
+    "own": "使用我的照片",
+    "privacy": "草稿僅留在此分頁。關閉或重新整理前請先下載。",
+    "credit": "圖片來源",
+    "clear": "清除本機草稿",
+    "discard": "要捨棄目前的草稿與視圖修正嗎？"
+  },
+  "adminPipeline": {
+    "status": "狀態",
+    "all": "全部狀態",
+    "listError": "無法載入作品，請重新整理以取得最新結果。",
+    "currentRange": "第 {start}–{end} 筆，共 {total} 筆",
+    "refine": "請用使用者 ID 或狀態縮小範圍，查看更多結果。",
+    "project": "作品",
+    "projectId": "作品 ID",
+    "created": "建立時間",
+    "completed": "完成時間",
+    "provider": "3D 服務商",
+    "details": "作品詳情",
+    "credits": "{count} 點",
+    "chargeSummary": "視角圖 {views} 點 · 網格 {mesh} 點 · 貼圖 {texture} 點",
+    "quality": "品質",
+    "realtime": "即時",
+    "batch": "批次",
+    "photo": "原圖",
+    "views": "視角圖",
+    "model": "3D 模型",
+    "current": "目前版本",
+    "preview": "預覽",
+    "pending": "待確認預覽",
+    "noPhoto": "沒有可用的原圖。",
+    "noViews": "尚未產生視角圖。",
+    "needViews": "需要四張視角圖才能產生 3D 預覽。",
+    "generateView": "產生新視角圖預覽",
+    "generateMesh": "產生新模型預覽",
+    "generate": "產生預覽",
+    "cost": "這會呼叫付費服務，使用者扣點為 0。預覽結果後，可再決定是否取代目前版本。",
+    "replace": "取代目前版本",
+    "replaceWarning": "這份預覽將取代使用者目前看到的版本，此處無法復原。",
+    "discard": "捨棄預覽",
+    "discardWarning": "這份預覽將移除，保留目前版本。",
+    "processing": "正在產生 3D 預覽…",
+    "failed": "預覽失敗，目前的模型未變更。",
+    "actionError": "無法確認操作結果，請先重新整理作品再試。",
+    "history": "管理員操作紀錄",
+    "downloadMesh": "下載網格",
+    "downloadTexture": "下載貼圖模型",
+    "downloadPreview": "下載預覽",
+    "actions": {
+      "regenerate-image": "重新產生視角圖",
+      "regenerate-mesh": "重新產生模型",
+      "regenerate-texture": "重新產生貼圖",
+      "change-provider": "變更服務商",
+      "confirm-preview": "採用預覽",
+      "reject-preview": "捨棄預覽"
+    },
+    "keepTexture": "這件作品另有已套用貼圖的模型，無法在此更換基礎網格。"
   }
 }

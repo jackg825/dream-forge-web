@@ -1,0 +1,56 @@
+{
+  "title": "DreamForge — 照片轉公仔工作室",
+  "description": "從一張照片開始，設計專屬公仔，確認四個角度的造型，為 3D 建模做準備。免登入即可體驗完整範例。",
+  "studio": "公仔工作室",
+  "preview": "3D 預覽",
+  "orders": "訂單管理",
+  "printSetup": "列印設定",
+  "hero": {
+    "line": "把一張照片",
+    "lead": "變成專屬",
+    "subject": "公仔",
+    "body": "用 Codex 設計公仔，從四個角度核對造型，為 3D 建模做準備。",
+    "start": "選擇照片",
+    "example": "體驗範例",
+    "original": "原始照片",
+    "originalAlt": "黃金獵犬 Champ 背著紅色背包走在林間小徑上",
+    "angle": "切換 Champ 公仔的視角",
+    "alt": "背著紅色背包的 Champ 公仔，{view}",
+    "front": "正面",
+    "left": "左側",
+    "back": "背面",
+    "right": "右側"
+  },
+  "guide": {
+    "title": "製作流程",
+    "photo": {
+      "title": "選一張照片",
+      "body": "挑一張主體清楚、全身入鏡的照片，免登入就能開始。"
+    },
+    "design": {
+      "title": "設計公仔造型",
+      "body": "工作室會準備好指令。用自己的 Codex 訂閱製作公仔參考圖與四面圖。"
+    },
+    "check": {
+      "title": "確認四個角度",
+      "body": "匯入四面圖，工作室會自動拆成四張。比對各面細節，為 3D 建模做準備。"
+    }
+  },
+  "next": {
+    "title": "開始前的小提醒",
+    "pricing": "哪些步驟會用到點數？",
+    "pricingDetails": "在這台裝置上選照片、檢查四面圖，皆不扣 DreamForge 點數。用 Codex 製圖會使用自己的訂閱額度。若選擇雲端製圖或 3D 建模，兩個步驟會分別計點。",
+    "model": "完成後會拿到 3D 檔嗎？",
+    "modelDetails": "工作室會先備妥四個角度的圖片，產生 3D 模型檔是另一個步驟。已有模型檔的話，可以直接開啟預覽。",
+    "open": "預覽 3D 模型檔",
+    "print": "可以訂購實體公仔嗎？",
+    "printDetails": "全彩列印與訂購服務仍在規劃中，目前尚未開放下單或付款。",
+    "before": "原始照片",
+    "after": "渲染示意",
+    "beforeAlt": "黑金配色賽車的原始照片",
+    "afterAlt": "方格背景上的黑金賽車渲染示意圖",
+    "compareLabel": "比較賽車的原始照片與渲染圖",
+    "compareValue": "顯示 {value}% 的渲染圖"
+  },
+  "credits": "圖片來源"
+}

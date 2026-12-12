@@ -6,8 +6,8 @@
  * Displays user's print orders with filtering and pagination
  */
 
-import { useState, useMemo, useEffect } from 'react';
-import { useTranslations } from 'next-intl';
+import { useState, useEffect } from 'react';
+import { useTranslations, useLocale } from 'next-intl';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { UserHeader } from '@/components/layout/headers';
 import { useUserOrders } from '@/hooks/useOrders';
@@ -15,7 +15,7 @@ import { Link } from '@/i18n/navigation';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { formatOrderAmount } from '@/lib/order-amount';
 import { FillImage } from '@/components/ui/fill-image';
 import {
   Package,
@@ -29,170 +29,98 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import type { Order, OrderStatus } from '@/types/order';
-import { ORDER_STATUS_LABELS } from '@/types/order';
 
 type FilterStatus = 'all' | 'active' | 'completed' | 'cancelled';
 
-const ITEMS_PER_PAGE = 10;
+const filters: FilterStatus[] = ['all', 'active', 'completed', 'cancelled'];
+
+function orderCategory(status: OrderStatus) {
+  if (status === 'delivered') return 'completed';
+  if (status === 'cancelled' || status === 'refunded') return 'cancelled';
+  return 'active';
+}
 
 function OrdersContent() {
   const t = useTranslations('orders');
-  const { orders, loading, fetchOrders } = useUserOrders();
-
+  const common = useTranslations('common');
+  const admin = useTranslations('admin');
+  const { orders, loading, error, pagination, fetchOrders } = useUserOrders();
+  const nextOffset = pagination ? pagination.offset + pagination.limit : 0;
+  const hasMore = pagination?.hasMore && nextOffset <= 1000;
   const [filter, setFilter] = useState<FilterStatus>('all');
-  const [page, setPage] = useState(1);
 
-  // Load orders on mount
   useEffect(() => {
     fetchOrders();
   }, [fetchOrders]);
 
-  // Filter orders
-  const filteredOrders = useMemo(() => {
-    if (filter === 'all') return orders;
-    if (filter === 'active') {
-      return orders.filter((o) =>
-        ['pending', 'confirmed', 'printing', 'quality_check', 'shipping'].includes(o.status)
-      );
+  const filteredOrders = orders.filter((order) => filter === 'all' || orderCategory(order.status) === filter);
+  const counts = { all: orders.length, active: 0, completed: 0, cancelled: 0 };
+  for (const order of orders) counts[orderCategory(order.status)]++;
+
+  function loadMore() {
+    if (pagination && hasMore) {
+      fetchOrders(pagination.limit, nextOffset);
+    } else {
+      fetchOrders();
     }
-    if (filter === 'completed') {
-      return orders.filter((o) => o.status === 'delivered');
-    }
-    return orders.filter((o) => ['cancelled', 'refunded'].includes(o.status));
-  }, [orders, filter]);
-
-  // Paginate
-  const totalPages = Math.ceil(filteredOrders.length / ITEMS_PER_PAGE);
-  const paginatedOrders = useMemo(() => {
-    const start = (page - 1) * ITEMS_PER_PAGE;
-    return filteredOrders.slice(start, start + ITEMS_PER_PAGE);
-  }, [filteredOrders, page]);
-
-  // Status counts
-  const statusCounts = useMemo(() => {
-    return {
-      all: orders.length,
-      active: orders.filter((o) =>
-        ['pending', 'confirmed', 'printing', 'quality_check', 'shipping'].includes(o.status)
-      ).length,
-      completed: orders.filter((o) => o.status === 'delivered').length,
-      cancelled: orders.filter((o) => ['cancelled', 'refunded'].includes(o.status)).length,
-    };
-  }, [orders]);
-
-  const handleFilterChange = (newFilter: FilterStatus) => {
-    setFilter(newFilter);
-    setPage(1);
-  };
+  }
 
   return (
     <div className="min-h-screen bg-background">
       <UserHeader />
-
-      <main className="studio-shell py-12 sm:py-16">
-        {/* Page header */}
-        <div className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between mb-10">
-          <div>
-            <h1 className="studio-page-title">{t('myOrders.title')}</h1>
-            <p className="studio-page-subtitle">{t('myOrders.subtitle')}</p>
+      <main className="studio-shell">
+        <h1 className="studio-page-title">{t('myOrders.title')}</h1>
+        {orders.length > 0 && (
+          <div className="mt-6 flex flex-wrap gap-2" role="group" aria-label={t('myOrders.title')}>
+            {filters.map((key) => (
+              <Button
+                key={key}
+                variant="outline"
+                className="h-11 px-3 aria-pressed:bg-foreground aria-pressed:text-background sm:px-5"
+                aria-pressed={filter === key}
+                onClick={() => setFilter(key)}
+              >
+                {t(`myOrders.filter.${key}`)}
+                <span className="text-xs tabular-nums opacity-80">{counts[key]}</span>
+              </Button>
+            ))}
           </div>
-        </div>
-
-        {/* Status filters */}
-        <Tabs value={filter} onValueChange={(v) => handleFilterChange(v as FilterStatus)} className="mb-8 overflow-x-auto pb-1">
-          <TabsList className="h-11 min-w-max">
-            <TabsTrigger value="all" className="gap-2">
-              {t('myOrders.filter.all')}
-              <Badge variant="secondary" className="ml-1 h-5 min-w-5 rounded-full px-1.5">
-                {statusCounts.all}
-              </Badge>
-            </TabsTrigger>
-            <TabsTrigger value="active" className="gap-2">
-              {t('myOrders.filter.active')}
-              <Badge variant="secondary" className="ml-1 h-5 min-w-5 rounded-full px-1.5">
-                {statusCounts.active}
-              </Badge>
-            </TabsTrigger>
-            <TabsTrigger value="completed" className="gap-2">
-              {t('myOrders.filter.completed')}
-              <Badge variant="secondary" className="ml-1 h-5 min-w-5 rounded-full px-1.5">
-                {statusCounts.completed}
-              </Badge>
-            </TabsTrigger>
-            <TabsTrigger value="cancelled" className="gap-2">
-              {t('myOrders.filter.cancelled')}
-              <Badge variant="secondary" className="ml-1 h-5 min-w-5 rounded-full px-1.5">
-                {statusCounts.cancelled}
-              </Badge>
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-
-        {/* Orders list */}
-        {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-          </div>
-        ) : paginatedOrders.length === 0 ? (
-          <Card>
-            <CardContent className="flex flex-col items-center justify-center px-5 py-20 text-center">
-              <div className="mb-6 flex h-24 w-24 items-center justify-center rounded-full bg-muted">
-                <Package className="h-9 w-9 text-muted-foreground" strokeWidth={1.5} />
-              </div>
-              <h3 className="mb-3 text-2xl font-semibold tracking-tight">
-                {filter === 'all' ? t('myOrders.noOrders') : t('myOrders.noOrdersFiltered')}
-              </h3>
-              <p className="mb-6 max-w-md text-sm leading-relaxed text-muted-foreground">
-                {filter === 'all' ? t('myOrders.startOrdering') : t('myOrders.tryAdjustingFilter')}
-              </p>
-            </CardContent>
-          </Card>
-        ) : (
-          <>
-            <div className="space-y-4">
-              {paginatedOrders.map((order) => (
-                <OrderListItem key={order.id} order={order} />
-              ))}
-            </div>
-
-            {/* Pagination */}
-            {totalPages > 1 && (
-              <div className="mt-10 flex flex-wrap items-center justify-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  disabled={page === 1}
-                >
-                  {t('myOrders.pagination.previous')}
-                </Button>
-
-                <div className="flex gap-1">
-                  {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
-                    <Button
-                      key={p}
-                      variant={p === page ? 'default' : 'outline'}
-                      size="sm"
-                      onClick={() => setPage(p)}
-                      className="w-9"
-                    >
-                      {p}
-                    </Button>
-                  ))}
-                </div>
-
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  disabled={page === totalPages}
-                >
-                  {t('myOrders.pagination.next')}
-                </Button>
-              </div>
-            )}
-          </>
         )}
+
+        <div className="mt-6 space-y-4">
+          {filteredOrders.map((order) => <OrderListItem key={order.id} order={order} />)}
+          {error ? (
+            <div className="store-card space-y-4 p-6 text-center" role="alert">
+              <p>{t('myOrders.loadError')}</p>
+              <Button variant="outline" onClick={loadMore}>{common('retry')}</Button>
+            </div>
+          ) : loading || !pagination ? (
+            <div className="flex items-center justify-center gap-2 py-12" role="status">
+              <Loader2 className="size-5 animate-spin" /> {common('loading')}
+            </div>
+          ) : (
+            <>
+              {!filteredOrders.length && (
+                <Card>
+                  <CardContent className="flex flex-col items-center gap-4 px-5 py-10 text-center">
+                    <Package className="size-10 text-muted-foreground" strokeWidth={1.5} />
+                    <h2 className="text-xl font-semibold tracking-tight">
+                      {filter === 'all' ? t('myOrders.noOrders') : t('myOrders.noOrdersFiltered')}
+                    </h2>
+                    <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
+                      {filter === 'all' ? t('myOrders.startOrdering') : t('myOrders.tryAdjustingFilter')}
+                    </p>
+                  </CardContent>
+                </Card>
+              )}
+              {hasMore && (
+                <div className="flex justify-center">
+                  <Button onClick={loadMore} variant="outline">{admin('loadMore')}</Button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
       </main>
     </div>
   );
@@ -201,26 +129,28 @@ function OrdersContent() {
 function OrderListItem({ order }: { order: Order }) {
   const t = useTranslations('orders');
 
+  const locale = useLocale();
+
   // Status icon and color
   const getStatusConfig = (status: OrderStatus) => {
     switch (status) {
       case 'pending':
-        return { icon: Clock, color: 'text-yellow-500', bg: 'bg-yellow-500/10' };
+        return { icon: Clock, color: 'text-yellow-800 dark:text-yellow-300', bg: 'bg-yellow-500/10' };
       case 'confirmed':
-        return { icon: CheckCircle2, color: 'text-blue-500', bg: 'bg-blue-500/10' };
+        return { icon: CheckCircle2, color: 'text-blue-800 dark:text-blue-300', bg: 'bg-blue-500/10' };
       case 'printing':
         return { icon: Printer, color: 'text-primary', bg: 'bg-primary/10' };
       case 'quality_check':
-        return { icon: AlertTriangle, color: 'text-orange-500', bg: 'bg-orange-500/10' };
+        return { icon: AlertTriangle, color: 'text-orange-800 dark:text-orange-300', bg: 'bg-orange-500/10' };
       case 'shipping':
-        return { icon: Truck, color: 'text-cyan-500', bg: 'bg-cyan-500/10' };
+        return { icon: Truck, color: 'text-cyan-800 dark:text-cyan-300', bg: 'bg-cyan-500/10' };
       case 'delivered':
-        return { icon: CheckCircle2, color: 'text-green-500', bg: 'bg-green-500/10' };
+        return { icon: CheckCircle2, color: 'text-green-800 dark:text-green-300', bg: 'bg-green-500/10' };
       case 'cancelled':
       case 'refunded':
-        return { icon: XCircle, color: 'text-gray-500', bg: 'bg-gray-500/10' };
+        return { icon: XCircle, color: 'text-gray-800 dark:text-gray-300', bg: 'bg-gray-500/10' };
       default:
-        return { icon: Package, color: 'text-gray-500', bg: 'bg-gray-500/10' };
+        return { icon: Package, color: 'text-gray-800 dark:text-gray-300', bg: 'bg-gray-500/10' };
     }
   };
 
@@ -228,18 +158,11 @@ function OrderListItem({ order }: { order: Order }) {
   const StatusIcon = statusConfig.icon;
 
   const formatDate = (dateStr: string) => {
-    return new Date(dateStr).toLocaleDateString('zh-TW', {
+    return new Date(dateStr).toLocaleDateString(locale, {
       year: 'numeric',
       month: 'short',
       day: 'numeric',
     });
-  };
-
-  const formatPrice = (cents: number) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-    }).format(cents / 100);
   };
 
   // Get first item thumbnail
@@ -247,8 +170,8 @@ function OrderListItem({ order }: { order: Order }) {
 
   return (
     <Link
-      href={`/dashboard/orders/details?id=${order.id}`}
-      className="group flex flex-wrap items-center gap-4 rounded-[28px] bg-card p-5 shadow-[0_4px_24px_rgba(0,0,0,0.025)] transition-shadow hover:shadow-[0_8px_30px_rgba(0,0,0,0.06)] sm:gap-6 sm:p-7"
+      href={`/dashboard/orders/details?id=${encodeURIComponent(order.id)}`}
+      className="store-card group flex flex-wrap items-center gap-4 p-4 transition-shadow hover:shadow-md sm:gap-6 sm:p-6"
     >
       {/* Thumbnail */}
       {thumbnail ? (
@@ -267,12 +190,12 @@ function OrderListItem({ order }: { order: Order }) {
       )}
 
       {/* Order info */}
-      <div className="flex-1 min-w-0">
+      <div className="min-w-36 flex-1 wrap-anywhere">
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <span className="text-base font-semibold tracking-tight">#{order.id.slice(-8).toUpperCase()}</span>
           <Badge variant="secondary" className={`${statusConfig.bg} ${statusConfig.color} border-0`}>
             <StatusIcon className="mr-1 h-3 w-3" />
-            {ORDER_STATUS_LABELS[order.status]}
+            {t(`status.${order.status}`)}
           </Badge>
         </div>
         <p className="text-sm text-muted-foreground">
@@ -289,7 +212,7 @@ function OrderListItem({ order }: { order: Order }) {
 
       {/* Total */}
       <div className="ml-auto text-right">
-        <p className="text-lg font-semibold tracking-tight">{formatPrice(order.payment.totalAmount)}</p>
+        <p className="text-lg font-semibold tracking-tight">{formatOrderAmount(order.payment.totalAmount, order.payment.currency, locale)}</p>
         <p className="text-sm text-muted-foreground">{order.payment.currency}</p>
       </div>
 

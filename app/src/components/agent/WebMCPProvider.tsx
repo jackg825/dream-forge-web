@@ -30,7 +30,7 @@ declare global {
   }
 }
 
-const SITE_URL = 'https://dreamforge.app';
+const SITE_URL = 'https://dreamforge-66998.web.app';
 const LOCALES = ['zh-TW', 'en'] as const;
 type Locale = (typeof LOCALES)[number];
 
@@ -77,14 +77,15 @@ function buildTools(): WebMCPTool[] {
           description:
             'AI-powered photo-to-3D model creation for digital art, games, collectibles, and 3D printing.',
           capabilities: [
-            'single-photo 3D model generation',
-            'multi-view and AI-generated supporting views',
+            'optional signed-in, credit-based cloud generation',
+            'local four-view sheet splitting and ZIP export with a Codex prompt',
             'style presets including bobblehead, chibi, cartoon, and emoji',
-            'browser model preview, downloads, and print-order workflows',
+            'browser model preview and downloads. Physical ordering is not yet available',
           ],
           urls: {
             home: localizedUrl(locale, '/'),
             create: localizedUrl(locale, '/generate/'),
+            cloud: localizedUrl(locale, '/generate/?mode=cloud'),
             signIn: localizedUrl(locale, '/auth/'),
             apiCatalog: `${SITE_URL}/.well-known/api-catalog`,
             apiDocs: `${SITE_URL}/docs/api/`,

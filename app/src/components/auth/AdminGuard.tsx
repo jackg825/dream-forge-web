@@ -1,50 +1,27 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useRouter } from '@/i18n/navigation';
+import { useTranslations } from 'next-intl';
+import { usePathname, useRouter } from '@/i18n/navigation';
 import { useAuth } from '@/hooks/useAuth';
+import { Loader2 } from 'lucide-react';
 
-interface AdminGuardProps {
-  children: React.ReactNode;
-  fallback?: React.ReactNode;
-}
-
-/**
- * Protects routes that require admin role
- * Redirects to /dashboard if user is not an admin
- */
-export function AdminGuard({ children, fallback }: AdminGuardProps) {
+export function AdminGuard({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
+  const t = useTranslations('operations');
 
   useEffect(() => {
-    if (!loading) {
-      if (!user) {
-        router.push('/auth');
-      } else if (user.role !== 'admin') {
-        router.push('/dashboard');
-      }
-    }
-  }, [user, loading, router]);
+    if (loading) return;
+    if (!user) router.replace('/auth?returnTo=' + encodeURIComponent(pathname + window.location.search));
+    else if (user.role !== 'admin') router.replace('/dashboard');
+  }, [user, loading, router, pathname]);
 
-  // Show loading state
-  if (loading) {
-    return (
-      fallback || (
-        <div className="min-h-screen flex items-center justify-center bg-gray-50">
-          <div className="text-center">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600 mx-auto" />
-            <p className="mt-2 text-sm text-gray-500">Loading...</p>
-          </div>
-        </div>
-      )
-    );
+  if (loading || user?.role !== 'admin') {
+    return <div role="status" className="flex min-h-screen items-center justify-center gap-2 text-sm text-muted-foreground">
+      <Loader2 className="size-5 animate-spin" />{t('access')}
+    </div>;
   }
-
-  // Don't render if not authenticated or not admin
-  if (!user || user.role !== 'admin') {
-    return null;
-  }
-
-  return <>{children}</>;
+  return <div key={user.uid}>{children}</div>;
 }

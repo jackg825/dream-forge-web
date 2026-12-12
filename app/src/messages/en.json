@@ -41,8 +41,8 @@
     "explore": "Explore"
   },
   "admin": {
-    "dashboard": "Dashboard",
-    "pipelines": "Generations",
+    "dashboard": "Members",
+    "pipelines": "Projects",
     "returnToUser": "Back to Normal",
     "providerBalances": "API Balances",
     "totalUsers": "Total Users",
@@ -70,7 +70,11 @@
       "done": "{count} done",
       "pending": "{count} pending",
       "failed": "{count} failed"
-    }
+    },
+    "search": "Search",
+    "searchByUser": "User ID",
+    "pipelineCount": "{count} projects",
+    "noPipelines": "No projects found"
   },
   "settingsPage": {
     "title": "Settings",
@@ -90,7 +94,7 @@
   "auth": {
     "welcomeBack": "Welcome back",
     "createYourAccount": "Create your account",
-    "transformPhotos": "Transform your photos into 3D models",
+    "transformPhotos": "Save cloud projects and pick up on any device.",
     "tabSignIn": "Sign In",
     "tabSignUp": "Create Account",
     "nameOptional": "Name (optional)",
@@ -106,7 +110,23 @@
     "backToHome": "Back to home",
     "signInToUpload": "Sign in to upload photos",
     "newUsersGet3Credits": "New users get 3 free credits",
-    "signInToGenerate": "Sign in to start generating 3D models"
+    "signInToGenerate": "Sign in to start generating 3D models",
+    "errors": {
+      "email-already-in-use": "This address is already registered. Sign in to continue.",
+      "invalid-email": "Enter a valid email address.",
+      "operation-not-allowed": "This sign-in method is unavailable.",
+      "weak-password": "Use at least six characters for your password.",
+      "user-disabled": "This account has been disabled.",
+      "invalid-credential": "Check your email address and password.",
+      "popup-closed-by-user": "The sign-in window closed. Please try again.",
+      "popup-blocked": "Allow pop-up windows and try again.",
+      "network-request-failed": "Check your connection and try again.",
+      "email-not-verified": "Verify your email before signing in. We sent you a new link.",
+      "too-many-requests": "Too many attempts. Please try again later.",
+      "unavailable": "Sign-in is currently unavailable. Try again later.",
+      "profile": "Couldn’t load your account. Reload the page to try again.",
+      "unknown": "Couldn’t complete that request. Please try again."
+    }
   },
   "home": {
     "badge": "AI-Powered 3D Generation",
@@ -262,32 +282,32 @@
   },
   "dashboard": {
     "welcomeBack": "Welcome back, {name}",
-    "subtitle": "Transform your photos into stunning 3D models",
+    "subtitle": "Start with a new photo or pick up a saved project.",
     "availableCredits": "Available Credits",
     "totalGenerations": "Total Generations",
     "modelsCreated": "3D models created",
-    "creditEquation": "Credits are charged by step and provider",
+    "creditEquation": "Each step has its own cost. Review it before generating.",
     "createNewModel": "Create New Model",
     "uploadAndTransform": "Upload a photo and transform it into a 3D model",
     "newGeneration": "New Generation",
     "quickGeneration": "Quick",
     "advancedFlow": "Advanced",
-    "startCreating": "Start Creating",
-    "recentGenerations": "Recent Generations",
-    "recentDescription": "Your latest 3D model creations",
+    "startCreating": "New project",
+    "recentGenerations": "Recent projects",
+    "recentDescription": "Reopen a project to review its progress.",
     "viewAll": "View all",
     "noGenerationsYet": "No generations yet",
     "createFirstModel": "Create your first 3D model"
   },
   "history": {
-    "title": "Generation History",
-    "subtitle": "View and manage your 3D model generations",
-    "newGeneration": "New Generation",
+    "title": "Project history",
+    "subtitle": "Reopen a cloud project to review the views or continue creating.",
+    "newGeneration": "New project",
     "filter": {
       "all": "All",
       "completed": "Completed",
       "processing": "Processing",
-      "pending": "Pending",
+      "pending": "To review",
       "failed": "Failed"
     },
     "noGenerations": "No generations yet",
@@ -298,7 +318,8 @@
     "pagination": {
       "previous": "Previous",
       "next": "Next"
-    }
+    },
+    "loadError": "Couldn’t load your projects. Check your connection and try again."
   },
   "viewer": {
     "title": "3D Model Viewer",
@@ -319,13 +340,31 @@
       "views": "Views",
       "model": "Model",
       "download": "Download",
-      "done": "Done"
+      "done": "Save"
     },
     "estimatedTime": {
       "fine": "Fine quality ~3 minutes",
       "standard": "Standard quality ~2 minutes",
       "draft": "Draft quality ~1 minute"
-    }
+    },
+    "errorBoundary": {
+      "cannotLoadModel": "Could not load 3D model",
+      "urlExpired": "Model link has expired, please refresh the page",
+      "loadError": "An error occurred while loading, please try again later",
+      "retry": "Retry"
+    },
+    "lighting": {
+      "spotlight": "Spotlight",
+      "ambient": "Ambient",
+      "color": "Color",
+      "presetColors": "Preset Colors",
+      "custom": "Custom:",
+      "reset": "Reset"
+    },
+    "angleSphere": {
+      "dragToAdjust": "Drag to adjust angle"
+    },
+    "modelUnavailable": "The model file is unavailable. Reload this page to check again."
   },
   "status": {
     "pending": "Queued...",
@@ -344,37 +383,50 @@
     }
   },
   "preview": {
-    "title": "3D Model Preview Tool",
-    "subtitle": "Upload STL, OBJ, GLB, or GLTF files to preview",
+    "title": "3D model preview",
+    "subtitle": "Rotate a model, inspect the wireframe or look inside with a cross-section.",
     "loadingModel": "Loading model...",
     "loadingViewer": "Loading viewer...",
     "failedToLoad": "Failed to load model",
     "tryAnotherFile": "Try another file",
-    "uploadAnotherFile": "Upload another file",
+    "uploadAnotherFile": "Open another file",
     "screenshot": {
       "success": "Screenshot downloaded.",
       "error": "Screenshot could not be created. Try again."
     },
-    "unsupportedFormat": "Unsupported file format. Please upload STL, OBJ, GLB, or GLTF files.",
+    "unsupportedFormat": "Choose an STL, OBJ, GLB or GLTF file.",
     "dropZone": {
-      "clickToUpload": "Click to upload",
-      "orDragDrop": "or drag and drop",
+      "clickToUpload": "Choose a file",
+      "orDragDrop": "or drop a model here",
       "title": "Drop 3D model file here",
       "orClick": "or click to select file",
-      "supportedFormats": "Supports STL, OBJ, GLB, GLTF (max 100MB)",
-      "maxSize": "Max 50MB"
+      "supportedFormats": "STL, OBJ, GLB or GLTF · Up to 100 MB",
+      "maxSize": "Up to 100 MB"
     },
     "tips": {
       "title": "Tips",
       "rotate": "Left-click drag: Rotate view",
       "zoom": "Scroll: Zoom",
       "pan": "Shift + drag: Pan",
-      "clipping": "Use clipping plane to view cross-sections"
+      "clipping": "Use clipping plane to view cross-sections",
+      "touch": "Drag with one finger to rotate. Pinch to zoom or drag with two fingers to pan."
     },
     "cta": {
-      "title": "Need to generate 3D models?",
-      "description": "Use AI to automatically generate 3D printable models from photos",
-      "button": "Start Generating"
+      "title": "Starting with a photo?",
+      "description": "Check the generated views before making a 3D model.",
+      "button": "Create from a photo"
+    },
+    "localFileHint": "Your file stays on this device. For glTF, embed all resources or export a single GLB.",
+    "fileTooLarge": "Choose a file up to 100 MB.",
+    "invalidModel": "No readable mesh found. Check the file and embed all resources in a single model.",
+    "cameraViews": {
+      "title": "Camera views",
+      "perspective": "3D",
+      "front": "Front",
+      "back": "Back",
+      "left": "Left",
+      "right": "Right",
+      "top": "Top"
     }
   },
   "download": {
@@ -384,12 +436,12 @@
     "otherFormats": "Other Formats",
     "textures": "Textures",
     "downloadButton": "Download",
-    "downloadStl": "Download STL (3D Print)",
+    "downloadStl": "Download STL",
     "loadingModel": "Loading model...",
     "converting": "Converting...",
     "downloadComplete": "Download complete",
     "conversionFailed": "Conversion failed",
-    "stlFormat": "3D print format (client conversion)",
+    "stlFormat": "Geometry only. Check scale and printability before printing.",
     "format": {
       "glb": {
         "label": "GLB",
@@ -405,11 +457,15 @@
       },
       "stl": {
         "label": "STL",
-        "description": "3D Model - 3D print recommended"
+        "description": "Geometry only. Check scale and printability before printing."
       },
       "usdz": {
         "label": "USDZ",
         "description": "3D Model - iOS AR"
+      },
+      "gltf": {
+        "label": "GLTF",
+        "description": "3D model"
       }
     },
     "textureType": {
@@ -430,7 +486,8 @@
       "title": "3D Print Optimization",
       "button": "Optimize for Printing",
       "downloadOptimized": "Download Optimized STL"
-    }
+    },
+    "failed": "Download failed. Refresh the page and try again."
   },
   "optimize": {
     "title": "Optimize for 3D Printing",
@@ -482,7 +539,8 @@
     "width": "X (Width)",
     "height": "Y (Height)",
     "depth": "Z (Depth)",
-    "uploadHint": "Upload a model to view info"
+    "uploadHint": "Upload a model to view info",
+    "sourceUnitsHint": "These dimensions use the file’s coordinate units. Check the physical scale before printing."
   },
   "clipping": {
     "title": "Clipping Plane",
@@ -524,7 +582,8 @@
     "noTextureData": "No texture data",
     "lighting": "Lighting",
     "lightingControl": "Lighting Controls",
-    "arPreview": "AR Preview"
+    "arPreview": "AR Preview",
+    "original": "Original"
   },
   "credits": {
     "badge": "{count} credits",
@@ -551,8 +610,8 @@
   },
   "pipeline": {
     "steps": {
-      "prepareImages": "Prepare Images",
-      "generateMesh": "Generate Mesh",
+      "prepareImages": "Design views",
+      "generateMesh": "3D model",
       "generateTexture": "Generate Texture",
       "printDelivery": "Print & Delivery"
     },
@@ -586,7 +645,8 @@
         "retryable": "Retryable: ",
         "failedStep": "Failed step: ",
         "originalError": "Original error: "
-      }
+      },
+      "history": "Project history"
     },
     "completion": {
       "createNew": "Create New",
@@ -608,12 +668,13 @@
       "meshViewsLabel": "Mesh Views"
     },
     "images": {
-      "meshImages": "Mesh Images",
+      "meshImages": "Review four views",
       "referenceImages": "Reference Images",
       "regenerate": "Regenerate",
-      "remaining": "{count} remaining",
+      "remaining": "{count} corrections left",
       "limitReached": "Limit reached",
-      "defaultMeshStyle": "7-color optimized"
+      "defaultMeshStyle": "7-color optimized",
+      "reviewOnly": "Corrections unavailable"
     },
     "angles": {
       "front": "Front",
@@ -670,7 +731,7 @@
     },
     "buttons": {
       "generateViewsWithCredits": "Generate Multi-View Images ({credits} credits)",
-      "nextStepWithCredits": "Next: Generate 3D Mesh ({credits} credits)",
+      "nextStepWithCredits": "Create 3D model · {credits} credits",
       "generating": "Generating...",
       "processing": "Processing...",
       "pleaseSignIn": "Please sign in to upload images",
@@ -692,7 +753,29 @@
     "styles": {
       "reanalyzeRequired": "Style changed. Re-analyze to apply the new style.",
       "reanalyze": "Re-analyze"
-    }
+    },
+    "costEstimate": {
+      "total": "Estimated total: views {views} + 3D {mesh} = {total} credits",
+      "details": "Each step is charged separately. Changing models can change this estimate.",
+      "shortfall": "You have {credits} credits, {missing} short of the estimate. Top-ups are unavailable."
+    },
+    "recoverableError": "The last request did not finish. Your saved work is still available. Check your connection or adjust and retry.",
+    "viewPreview": {
+      "title": "Check appearance and details",
+      "description": "Compare the original with each generated view before creating the 3D model.",
+      "angles": "Choose a view",
+      "original": "Original photo",
+      "open": "Inspect {angle}",
+      "checklist": "Check the silhouette, accessories, sides and back. AI-inferred hidden details can differ from the real object.",
+      "fixView": "Fix only this view"
+    },
+    "confirmViews": "Replace the existing views for {credits} credits?",
+    "confirmMesh": "Start 3D generation for {credits} credits? Check all four views first.",
+    "confirmRetry": "Retry this step for {credits} credits?",
+    "options": "Model and quality",
+    "confirm": "Confirm",
+    "replaceViews": "Replace views · {credits} credits",
+    "reviewCharge": "Review credit use"
   },
   "selectors": {
     "imageProcessingMode": "Image Processing Mode",
@@ -707,7 +790,7 @@
   "regenerate": {
     "dialog": {
       "title": "Regenerate {angle} {type} View",
-      "description": "You can provide additional instructions to adjust the result, or leave empty to regenerate directly.",
+      "description": "Correct just this angle. Each request uses one of four attempts, even if generation fails.",
       "hintLabel": "Additional Instructions (optional)",
       "hintPlaceholder": "e.g., \"Make the ears more visible\" or \"Keep the original colors\"",
       "charCount": "{count}/100 characters",
@@ -810,25 +893,6 @@
     "completed": "Completed",
     "failed": "Failed"
   },
-  "viewer": {
-    "errorBoundary": {
-      "cannotLoadModel": "Could not load 3D model",
-      "urlExpired": "Model link has expired, please refresh the page",
-      "loadError": "An error occurred while loading, please try again later",
-      "retry": "Retry"
-    },
-    "lighting": {
-      "spotlight": "Spotlight",
-      "ambient": "Ambient",
-      "color": "Color",
-      "presetColors": "Preset Colors",
-      "custom": "Custom:",
-      "reset": "Reset"
-    },
-    "angleSphere": {
-      "dragToAdjust": "Drag to adjust angle"
-    }
-  },
   "resetDialog": {
     "clearAndRestart": "Clear and Start Over",
     "title": "Return to \"{step}\"",
@@ -876,308 +940,6 @@
     "retry": "Retry",
     "viewProgress": "View Progress",
     "continue": "Continue"
-  },
-  "landing": {
-    "store": {
-      "intro": "DreamForge",
-      "offer": "Get 3 free credits with a new account. Start with your first photo.",
-      "explore": "Explore creative styles",
-      "original": "Original",
-      "bobblehead": "Bobblehead",
-      "chibi": "Chibi",
-      "cartoon": "Cartoon",
-      "emoji": "Emoji",
-      "preview": "3D Preview",
-      "latest": "Make something yours.",
-      "latestSub": "A new way to see the things you love.",
-      "photoLabel": "PHOTO TO 3D",
-      "photoTitle": "One photo.\nA whole new dimension.",
-      "photoDescription": "Rediscover the details. Explore every angle.",
-      "figureLabel": "YOUR STYLE. YOUR CREATION.",
-      "figureTitle": "Small characters.\nBig personality.",
-      "figureDescription": "Reimagine your inspiration in a style you love.",
-      "start": "Start creating",
-      "seeResult": "See the transformation",
-      "stylesTitle": "Find your style.",
-      "stylesSubtitle": "Give your imagination a look of its own.",
-      "styleLink": "Explore style",
-      "comparison": "More than meets the eye.",
-      "comparisonSub": "Move the slider to compare the original photo and 3D render.",
-      "before": "Original photo",
-      "after": "3D render",
-      "compareLabel": "Compare photo and 3D render",
-      "compareValue": "Showing {value}% 3D render",
-      "viewSample": "View example"
-    },
-    "hero": {
-      "badge": "AI-Powered Photo-to-3D",
-      "title1": "Imagination.",
-      "title2": "In a new dimension.",
-      "subtitle": "From a single photo to a 3D creation of your own. Give every idea another dimension.",
-      "cta": "Start Creating Free",
-      "ctaSecondary": "See Examples",
-      "stat1": "Free credits to start",
-      "stat2": "AI supporting views",
-      "stat3": "Interface languages",
-      "stat4": "Browser preview",
-      "journey": {
-        "photo": "Upload Photo",
-        "model": "Generate Model",
-        "deliver": "Preview & Download"
-      }
-    },
-    "showcase": {
-      "badge": "See It In Action",
-      "title": "Photo to 3D Magic",
-      "subtitle": "Drag the slider to see the transformation from photo to 3D model",
-      "categories": {
-        "collectible": "Collectibles",
-        "decor": "Home Decor",
-        "product": "Products",
-        "art": "Art & Sculpture",
-        "character": "Characters",
-        "environment": "Environments",
-        "concept": "Concepts"
-      },
-      "examples": {
-        "puppy": {
-          "before": "Original puppy photo",
-          "after": "3D rendered puppy",
-          "description": "Adorable puppy figurine converted to 3D with lifelike details"
-        },
-        "vase": {
-          "before": "Original succulent pot photo",
-          "after": "3D rendered succulent pot",
-          "description": "Charming succulent planter ready for 3D printing"
-        },
-        "racecar": {
-          "before": "Original race car photo",
-          "after": "3D rendered race car",
-          "description": "Detailed race car model transformed into printable 3D"
-        },
-        "sculpture": {
-          "before": "Original sculpture photo",
-          "after": "3D rendered sculpture",
-          "description": "Classical sculpture captured in full 3D detail"
-        }
-      },
-      "dragToRotate": "Drag to rotate the 3D model"
-    },
-    "howItWorks": {
-      "badge": "Simple Process",
-      "title": "How It Works",
-      "subtitle": "Three simple steps to transform your photos into 3D models",
-      "timeLabel": "generation time varies by provider",
-      "steps": {
-        "upload": {
-          "title": "Upload Photo",
-          "description": "Upload any photo of an object. Works best with clear, well-lit images."
-        },
-        "process": {
-          "title": "AI Processing",
-          "description": "Our AI analyzes your photo and generates a detailed 3D model automatically."
-        },
-        "download": {
-          "title": "Download & Use",
-          "description": "Inspect the generated model in the 3D viewer, then download the available GLB file for further use."
-        }
-      }
-    },
-    "features": {
-      "badge": "Powerful Features",
-      "title": "Everything You Need",
-      "subtitle": "Professional-grade 3D generation tools designed for creators",
-      "items": {
-        "fast": {
-          "title": "Guided Progress",
-          "description": "Follow image analysis, supporting-view generation, and 3D reconstruction step by step. Processing time varies.",
-          "subtext": "Progress is saved to your workspace"
-        },
-        "formats": {
-          "title": "3D Preview & GLB",
-          "description": "Inspect the result in the browser and download the generated GLB model."
-        },
-        "printing": {
-          "title": "Mesh Inspection",
-          "description": "Review the generated mesh before downloading it for further editing or preparation."
-        },
-        "quality": {
-          "title": "Quality Options",
-          "description": "Choose from draft, standard, or fine quality based on your needs and time constraints."
-        },
-        "secure": {
-          "title": "Secure & Private",
-          "description": "Your files are isolated by account and served through authenticated or expiring URLs."
-        },
-        "global": {
-          "title": "Multi-language",
-          "description": "Available in English and Traditional Chinese with more languages coming soon."
-        }
-      }
-    },
-    "useCases": {
-      "badge": "Who It's For",
-      "title": "Built for Creators",
-      "subtitle": "Whether you're a hobbyist or professional, DreamForge helps bring your ideas to life",
-      "items": {
-        "creator": {
-          "title": "Creators",
-          "description": "Upload your 3D models and earn from downloads and print orders worldwide"
-        },
-        "hobbyist": {
-          "title": "Hobbyists",
-          "description": "Turn collectibles and keepsakes into 3D models for preservation or recreation"
-        },
-        "maker": {
-          "title": "3D Print Makers",
-          "description": "Create custom models from reference photos for your next print project"
-        },
-        "artist": {
-          "title": "Digital Artists",
-          "description": "Use photo-to-3D as a starting point for your 3D artwork and designs"
-        },
-        "gamer": {
-          "title": "Game Developers",
-          "description": "Quickly generate 3D assets from photos for game development and prototyping"
-        },
-        "educator": {
-          "title": "Educators",
-          "description": "Create 3D models of real objects for interactive learning experiences"
-        },
-        "seller": {
-          "title": "E-commerce",
-          "description": "Generate 3D product views to enhance online shopping experiences"
-        }
-      }
-    },
-    "pricing": {
-      "badge": "Simple Pricing",
-      "title": "Credit Pack Preview",
-      "subtitle": "Start with 3 credits for supporting views. Paid top-ups are coming soon.",
-      "popular": "Most Popular",
-      "perPack": "/ pack",
-      "credits": "credits",
-      "comingSoon": "Coming Soon",
-      "note": "",
-      "plans": {
-        "free": {
-          "name": "Free Tier",
-          "freeFeature1": "3 credits for supporting views",
-          "freeFeature2": "Guided photo analysis",
-          "freeFeature3": "Four AI supporting views",
-          "freeFeature4": "3D mesh requires additional credits",
-          "cta": "Get Started Free"
-        },
-        "starter": {
-          "name": "Starter Pack",
-          "starterFeature1": "20 credits",
-          "starterFeature2": "GLB downloads",
-          "starterFeature3": "Priority processing",
-          "starterFeature4": "Email support",
-          "starterFeature5": "Top-up launch updates",
-          "cta": "Buy Starter Pack"
-        },
-        "pro": {
-          "name": "Pro Pack",
-          "proFeature1": "80 credits",
-          "proFeature2": "GLB downloads",
-          "proFeature3": "Priority processing",
-          "proFeature4": "Priority support",
-          "proFeature5": "Top-up launch updates",
-          "cta": "Buy Pro Pack"
-        }
-      }
-    },
-    "printService": {
-      "badge": "Physical Printing · Coming Soon",
-      "title": "Physical Printing Is in Development",
-      "subtitle": "This preview shows the planned sizes, materials, and delivery experience. Ordering and payment are not available yet.",
-      "previewTitle": "Sample Generation Preview",
-      "visualCaption": "Professional Print Quality",
-      "statusReady": "Concept Preview",
-      "worldwide": "Planned Delivery",
-      "sizesTitle": "Size Options",
-      "sizes": {
-        "small": "Small",
-        "medium": "Medium",
-        "large": "Large"
-      },
-      "materialsTitle": "Material Options",
-      "materials": {
-        "pla": {
-          "name": "PLA Eco Plastic",
-          "desc": "Durable, eco-friendly, great for display"
-        },
-        "resin": {
-          "name": "High-Detail Resin",
-          "desc": "Rich details, smooth surface"
-        }
-      },
-      "features": {
-        "quality": "Planned print quality options",
-        "packaging": "Planned protective packaging",
-        "worldwide": "Delivery regions to be announced",
-        "tracking": "Planned order tracking"
-      },
-      "startingFrom": "Availability",
-      "comingSoon": "Coming Soon",
-      "perModel": "/ model",
-      "shippingIncluded": "Launch details to be announced",
-      "cta": "Physical Printing Coming Soon",
-      "trustNote": "Ordering, payment, and delivery are not available yet"
-    },
-    "finalCta": {
-      "badge": "Ready to Create?",
-      "title": "Start Transforming Your Photos Today",
-      "subtitle": "Join creators who are already using DreamForge to bring their ideas to life in 3D",
-      "cta": "Create Your First Model",
-      "trust": "No credit card required • 3 free credits to start"
-    },
-    "creatorHub": {
-      "badge": "Coming Soon",
-      "title": "Creator Hub",
-      "subtitle": "Share your creations with the world",
-      "connector": "Creators ↔ Collectors",
-      "forCreators": {
-        "title": "For Creators",
-        "subtitle": "Turn creativity into income",
-        "upload": {
-          "title": "Upload & Sell",
-          "description": "List your 3D models for digital download or physical printing"
-        },
-        "earn": {
-          "title": "Earn Revenue",
-          "description": "Get paid when users download or print your designs"
-        },
-        "analytics": {
-          "title": "Track Performance",
-          "description": "Monitor downloads, earnings, and audience insights"
-        }
-      },
-      "forCollectors": {
-        "title": "For Collectors",
-        "subtitle": "Discover unique 3D creations",
-        "discover": {
-          "title": "Explore Library",
-          "description": "Browse curated 3D models from talented creators"
-        },
-        "options": {
-          "title": "Free & Premium",
-          "description": "Download free models or unlock premium designs"
-        },
-        "print": {
-          "title": "One-Click Print",
-          "description": "Order physical prints delivered to your door"
-        }
-      }
-    },
-    "footer": {
-      "generate": "Generate",
-      "preview": "Preview Tool",
-      "dashboard": "Dashboard",
-      "pricing": "Pricing",
-      "rights": "All rights reserved."
-    }
   },
   "create": {
     "title": "Advanced Flow",
@@ -1420,7 +1182,6 @@
     "credits": "{count} credits"
   },
   "resolution": {
-    "title": "Generation Resolution",
     "512": {
       "label": "Standard 512³",
       "description": "Suitable for general use"
@@ -1429,6 +1190,7 @@
       "label": "High Resolution 1024³",
       "description": "More detail, ideal for precision models"
     },
+    "title": "Generation Resolution",
     "tip": "Recommendation: Use 512³ for general use, 1024³ when fine detail is needed"
   },
   "providerOptions": {
@@ -1502,7 +1264,7 @@
       },
       "noOrders": "No orders yet",
       "noOrdersFiltered": "No matching orders",
-      "startOrdering": "Order your first 3D print",
+      "startOrdering": "New print orders are currently unavailable. You can still review existing orders here.",
       "tryAdjustingFilter": "Try adjusting your filter",
       "item": "item",
       "items": "items",
@@ -1510,7 +1272,8 @@
       "pagination": {
         "previous": "Previous",
         "next": "Next"
-      }
+      },
+      "loadError": "Couldn’t load orders. Please try again."
     },
     "orderDetails": {
       "title": "Order",
@@ -1537,6 +1300,16 @@
       "confirmCancel": "Yes, Cancel",
       "notFound": "Order Not Found",
       "notFoundDescription": "The order you're looking for doesn't exist or you don't have access."
+    },
+    "status": {
+      "pending": "Pending",
+      "confirmed": "Confirmed",
+      "printing": "Printing",
+      "quality_check": "Quality check",
+      "shipping": "Shipped",
+      "delivered": "Delivered",
+      "cancelled": "Cancelled",
+      "refunded": "Refunded"
     }
   },
   "adminOrders": {
@@ -1610,13 +1383,42 @@
       "notesPlaceholder": "Internal notes (not visible to customer)",
       "updateStatusButton": "Update Status",
       "addTracking": "Add Tracking Info",
-      "addTrackingButton": "Add Tracking"
+      "addTrackingButton": "Add Tracking",
+      "trackingRequired": "Enter the carrier and tracking number.",
+      "invalidUrl": "Enter a complete HTTP or HTTPS tracking link.",
+      "confirm": "Confirm the change to order {id}?",
+      "confirmButton": "Confirm change",
+      "deliveredNote": "Marking an order delivered can award bonus credits to the customer.",
+      "refundNote": "This only records the refund status. Process any payment refund separately.",
+      "cancelledNote": "You can’t return this order to production after cancellation.",
+      "editTracking": "Update tracking",
+      "error": "Couldn’t confirm the update. Check the current order before trying again.",
+      "review": "Review change",
+      "note": "Notes (optional)"
+    },
+    "all": "All orders",
+    "summary": "Order activity",
+    "loadError": "Couldn’t load orders. Refresh to try again.",
+    "statsError": "Order totals are unavailable. Refresh to try again.",
+    "noPending": "No orders need confirmation.",
+    "updated": "Order {id} updated.",
+    "range": "{start}–{end} of {total}",
+    "refine": "Filter by status to narrow the results.",
+    "items": "{count, plural, one {# item} other {# items}}",
+    "view": "View orders as",
+    "model": "Model",
+    "payment": {
+      "pending": "Awaiting payment",
+      "processing": "Payment processing",
+      "completed": "Paid",
+      "failed": "Payment failed",
+      "refunded": "Refunded"
     }
   },
   "adminSettings": {
     "print": {
       "title": "Print Configuration",
-      "subtitle": "Configure materials, sizes, colors, and pricing for 3D prints",
+      "subtitle": "Set prices in USD and review the available print options.",
       "refresh": "Refresh",
       "tabs": {
         "pricing": "Pricing",
@@ -1625,18 +1427,24 @@
         "colors": "Colors"
       },
       "pricing": {
-        "title": "Pricing Matrix",
-        "description": "Set prices for each material and size combination",
+        "title": "Prices in USD",
+        "description": "Enter a price for each size. A price of 0 disables ordering for that option.",
         "material": "Material",
         "save": "Save Pricing",
         "success": "Pricing saved.",
-        "error": "Pricing could not be saved. Try again."
+        "error": "Pricing could not be saved. Try again.",
+        "invalid": "Enter 0 to 1,000,000 with up to two decimal places.",
+        "discard": "Discard edits",
+        "review": "Review changes ({count})",
+        "confirm": "Save these prices?",
+        "disabled": "Ordering disabled",
+        "reloadError": "Prices were saved but couldn’t be reloaded. Refresh to check the latest prices.",
+        "conflict": "Prices have changed since you opened this page. Refresh and review your edits before saving."
       },
       "materials": {
         "title": "Print Materials",
-        "description": "Available material options for 3D printing",
-        "name": "Material",
         "description": "Description",
+        "name": "Material",
         "maxColors": "Max Colors",
         "estimatedDays": "Est. Days",
         "available": "Available",
@@ -1654,7 +1462,12 @@
         "title": "Color Options",
         "description": "Available color options for printing",
         "editNote": "Color configuration is managed via Firebase. Contact admin to modify."
-      }
+      },
+      "loadError": "Couldn’t load print settings. Refresh to try again.",
+      "empty": "No available options.",
+      "catalog": "Available print options",
+      "days": "{count, plural, one {# day} other {# days}}",
+      "colorsCount": "Up to {count} colors"
     }
   },
   "progress": {
@@ -1737,5 +1550,152 @@
       "credits": "{count} credits",
       "optional": "(optional)"
     }
+  },
+  "operations": {
+    "workspace": "DreamForge · Operations",
+    "admin": "Members",
+    "adminInfo": "Find an account to review its history, change plans or adjust credits.",
+    "pipelines": "Projects",
+    "pipelinesInfo": "Find stalled projects, compare views and review generation results.",
+    "orders": "Orders",
+    "ordersInfo": "Review pending orders and track production and shipping.",
+    "print": "Print settings",
+    "printInfo": "Manage the options and prices for physical prints.",
+    "access": "Checking access…",
+    "statsError": "Totals unavailable. Refresh to try again.",
+    "activeJobs": "{count} active",
+    "search": "Search this page by name, email or ID",
+    "membersError": "Couldn’t refresh members. Reload before making changes.",
+    "manager": "Admin",
+    "free": "Free",
+    "premium": "Premium",
+    "credits": "{amount, number} credits",
+    "none": "No match on this page.",
+    "balancesError": "Balances unavailable.",
+    "previous": "Previous",
+    "next": "Next",
+    "limit": "The service only supports offsets up to 1,000.",
+    "txError": "Couldn’t load transactions.",
+    "retry": "Retry",
+    "noTx": "No transactions yet.",
+    "consume": "Usage",
+    "purchase": "Purchase",
+    "bonus": "Bonus",
+    "adjustment": "Adjustment",
+    "generations": "{count} generations",
+    "joined": "Joined {date}",
+    "changeError": "Couldn’t verify the result. Check the balance and history before submitting again.",
+    "close": "Close",
+    "verify": "Confirm · {action}",
+    "downgrade": "This also clears the existing subscription record.",
+    "cancel": "Back",
+    "confirm": "Confirm change",
+    "saving": "Saving…",
+    "changed": "Account updated.",
+    "action": "Account action",
+    "add": "Add",
+    "deduct": "Deduct",
+    "plan": "Plan",
+    "switch": "Change to {tier}",
+    "amount": "Credits to adjust",
+    "badAmount": "Enter a positive whole number. Deductions cannot exceed the balance.",
+    "optional": "Reason (optional)",
+    "reason": "Reason for deduction",
+    "review": "Review changes",
+    "history": "Transaction history"
+  },
+  "studio": {
+    "local": "Photo studio",
+    "sample": "Sample · Champ",
+    "cloud": "Cloud studio",
+    "cloudLink": "Use cloud generation with credits",
+    "cloudInfo": "Sign in and upload a photo. Review the design and cost before each generation step.",
+    "photoStep": "Photo",
+    "designStep": "Design",
+    "reviewStep": "Review",
+    "photoTitle": "Start with a photo",
+    "photoInfo": "Choose a clear, full-body photo. We’ll prepare a four-view design prompt for your Codex subscription.",
+    "format": "Drop a JPG, PNG or WebP here · Up to 20 MB",
+    "designTitle": "Design in Codex",
+    "designInfo": "Copy the prompt into Codex and attach this same photo. Save the square image it generates, then come back here.",
+    "features": "Details to keep (optional)",
+    "placeholder": "Red backpack, blue tag…",
+    "copy": "Copy Codex prompt",
+    "copied": "Copied · Copy again",
+    "prompt": "View prompt",
+    "manual": "Select and copy the prompt below.",
+    "import": "Import view sheet",
+    "change": "Choose another photo",
+    "importInfo": "We split a 2 × 2 sheet automatically. Top row front and back, bottom row facing left and right.",
+    "reviewTitle": "Check every angle",
+    "reviewInfo": "Compare each view with the photo. Look for changes in pose, markings or accessories before modeling.",
+    "switch": "Compare views",
+    "replace": "Replace {angle}",
+    "resplit": "Import a new sheet",
+    "newPhoto": "Start over",
+    "download": "Download all four views",
+    "contains": "ZIP with four reference images and a file list. No model or print order is created.",
+    "again": "Download again",
+    "done": "Download started. Unzip the images to use with a multi-view modeling tool.",
+    "invalid": "Use a readable JPG, PNG or WebP under 20 MB.",
+    "sheetSize": "Choose a square sheet with even sides of 1024–4096 px.",
+    "viewSize": "Choose a square view of 512–2048 px.",
+    "downloadError": "Couldn’t prepare the ZIP. Try again.",
+    "own": "Try my photo",
+    "privacy": "Only in this tab. Download before closing or reloading.",
+    "credit": "Image credits",
+    "clear": "Clear local draft",
+    "discard": "Discard this draft and any view corrections?"
+  },
+  "adminPipeline": {
+    "status": "Status",
+    "all": "All statuses",
+    "listError": "Couldn’t load projects. Refresh to get the latest results.",
+    "currentRange": "{start}–{end} of {total}",
+    "refine": "Narrow the results by user ID or status to see more.",
+    "project": "Project",
+    "projectId": "Project ID",
+    "created": "Created",
+    "completed": "Completed",
+    "provider": "3D provider",
+    "details": "Project details",
+    "credits": "{count} credits",
+    "chargeSummary": "Views {views} · Mesh {mesh} · Texture {texture}",
+    "quality": "Quality",
+    "realtime": "Real-time",
+    "batch": "Batch",
+    "photo": "Original",
+    "views": "Views",
+    "model": "3D model",
+    "current": "Current",
+    "preview": "Preview",
+    "pending": "Review preview",
+    "noPhoto": "No original photo available.",
+    "noViews": "There are no generated views yet.",
+    "needViews": "A 3D preview requires all four views.",
+    "generateView": "Preview a new view",
+    "generateMesh": "Preview a new model",
+    "generate": "Generate preview",
+    "cost": "This calls a paid service. The user spends 0 credits. You can review the result before replacing the current version.",
+    "replace": "Replace current version",
+    "replaceWarning": "The user will see this preview in place of the current version. This action cannot be undone here.",
+    "discard": "Discard preview",
+    "discardWarning": "The preview will be removed. The current version will stay available.",
+    "processing": "Generating the 3D preview…",
+    "failed": "The preview failed. The current model is unchanged.",
+    "actionError": "Couldn’t verify the result. Refresh the project before trying again.",
+    "history": "Admin activity",
+    "downloadMesh": "Download mesh",
+    "downloadTexture": "Download textured model",
+    "downloadPreview": "Download preview",
+    "actions": {
+      "regenerate-image": "Generated a view",
+      "regenerate-mesh": "Generated a model",
+      "regenerate-texture": "Generated a texture",
+      "change-provider": "Changed provider",
+      "confirm-preview": "Accepted a preview",
+      "reject-preview": "Discarded a preview"
+    },
+    "keepTexture": "This project has a separate textured model. Its base mesh cannot be replaced here."
   }
 }

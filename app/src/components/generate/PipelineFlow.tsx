@@ -37,6 +37,7 @@ import {
   Dialog,
   DialogContent,
   DialogHeader,
+  DialogDescription,
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
@@ -70,17 +71,18 @@ import type {
 import { downloadFile } from '@/lib/download';
 import { refreshPipelineUrls } from '@/lib/refresh-pipeline-urls';
 import {
-  GENERATION_MODE_OPTIONS,
   DEFAULT_GENERATION_MODE,
   DEFAULT_MESH_PRECISION,
   DEFAULT_GEMINI_MODEL,
   MAX_REGENERATIONS,
+  PIPELINE_CREDIT_COSTS,
   PROVIDER_OPTIONS,
   GEMINI_MODEL_OPTIONS,
 } from '@/types';
 import { ProviderSelector } from './ProviderSelector';
 import { ProviderOptionsPanel } from './ProviderOptionsPanel';
 import { ViewModelSelector } from './ViewModelSelector';
+import { ViewComparisonDialog } from './ViewComparisonDialog';
 import {
   canAccessHiTem3DResolution,
   canAccessProvider,
@@ -92,10 +94,9 @@ interface PipelineFlowProps {
   onNoCredits: () => void;
 }
 
-// Map pipeline status to step (3-step flow - texture step removed)
+// Map the two available cloud stages.
 // Step 1: 準備圖片 (draft → images-ready)
 // Step 2: 生成網格 (generating-mesh → completed)
-// Step 3: 打印配送 (Coming Soon - no status maps here)
 const getStepFromStatus = (status: string | undefined, hasId: boolean): number => {
   if (!hasId) return 1;
   switch (status) {
@@ -151,6 +152,8 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
   const searchParams = useSearchParams();
   const pipelineIdParam = searchParams.get('id');
   const locale = useLocale();
+  const returnTo = pipelineIdParam ? '/generate?id=' + encodeURIComponent(pipelineIdParam) : '/generate?mode=cloud';
+  const [confirm, setConfirm] = useState<'views' | 'mesh' | 'retry' | null>(null);
   const t = useTranslations('pipeline');
   const tDownload = useTranslations('download');
 
@@ -181,6 +184,7 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
 
   // Style change flow state - tracks when user wants to change style after analysis
   const [styleChangeRequested, setStyleChangeRequested] = useState(false);
+  const [previewAngle, setPreviewAngle] = useState<PipelineMeshAngle | null>(null);
 
   // Upgrade prompt state - shown when user clicks a Premium-only feature
   const [showUpgradePrompt, setShowUpgradePrompt] = useState(false);
@@ -201,7 +205,11 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
     hasEdits: analysisHasEdits,
   } = useImageAnalysis();
 
+  const restoredChoices = useRef('');
+  const restoredDraft = useRef('');
   const resetLocalDraftState = useCallback(() => {
+    restoredChoices.current = '';
+    restoredDraft.current = '';
     setUploadedImages([]);
     setAnalysis(null);
     setUserDescription('');
@@ -267,7 +275,7 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
     updateAnalysis,
     resetStep,
     isBatchProcessing,
-  } = usePipeline(pipelineId);
+  } = usePipeline(user ? pipelineId : null);
 
   // Cleanup polling on unmount
   useEffect(() => {
@@ -290,27 +298,34 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
     }
   }, [pipeline?.settings?.provider, meshViewModeInitialized]);
 
-  // Restore the selected draft without carrying state from another pipeline.
+  // Refreshing signed URLs on focus must not overwrite local edits.
+  const draftAnalysis = pipeline?.status === 'draft' ? pipeline.imageAnalysis : null;
+  const draftDescription = pipeline?.userDescription;
   useEffect(() => {
-    if (pipeline?.status === 'draft' && pipeline.imageAnalysis) {
-      // Convert Firestore timestamp to Date if needed
-      const analysis = {
-        ...pipeline.imageAnalysis,
-        analyzedAt: pipeline.imageAnalysis.analyzedAt instanceof Date
-          ? pipeline.imageAnalysis.analyzedAt
-          : new Date((pipeline.imageAnalysis.analyzedAt as unknown as { seconds: number }).seconds * 1000),
-      };
-      setAnalysis(analysis);
-      setUserDescription(pipeline.userDescription || analysis.description || '');
-      setUploadedImages((pipeline.inputImages || []).map((img) => ({ url: img.url })));
+    if (!draftAnalysis) {
+      restoredDraft.current = '';
+      return;
     }
-  }, [pipeline, setAnalysis]);
+    const revision = JSON.stringify([pipelineId, draftAnalysis, draftDescription]);
+    if (restoredDraft.current !== revision) {
+      restoredDraft.current = revision;
+      setAnalysis(draftAnalysis);
+      setUserDescription(draftDescription || draftAnalysis.description || '');
+    }
+  }, [pipelineId, draftAnalysis, draftDescription, setAnalysis]);
+
+  useEffect(() => {
+    if (pipeline?.status === 'draft') {
+      setUploadedImages((pipeline.inputImages || []).map(img => ({ url: img.url })));
+    }
+  }, [pipeline?.inputImages, pipeline?.status]);
 
   // Keep local state aligned with browser Back/Forward navigation.
   const previousPipelineIdParam = useRef(pipelineIdParam);
   useEffect(() => {
     if (previousPipelineIdParam.current !== pipelineIdParam) {
       resetLocalDraftState();
+      setConfirm(null);
       previousPipelineIdParam.current = pipelineIdParam;
     }
     setPipelineId(pipelineIdParam);
@@ -319,8 +334,13 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
   // Restore persisted choices when resuming a pipeline from history.
   useEffect(() => {
     const settings = pipeline?.settings;
-    if (!settings) return;
-
+    if (!settings || !pipelineId) return;
+    // Snapshot updates also occur after correcting a view. Only load the
+    // original options on project entry or an actual entitlement change.
+    const key = JSON.stringify([pipelineId, user?.uid, user?.tier, isAdmin]);
+    if (restoredChoices.current === key) return;
+    restoredChoices.current = key;
+    setColorCount(Math.max(3, settings.colorCount ?? 7));
     const tier = user?.tier || 'free';
     if (settings.selectedStyle) setSelectedStyle(settings.selectedStyle);
     const restoredModel = settings.geminiModel &&
@@ -343,7 +363,7 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
         ? { ...restoredOptions, resolution: 512 }
         : restoredOptions
     );
-  }, [pipeline?.settings, user?.tier, isAdmin]);
+  }, [pipelineId, pipeline?.settings, user?.uid, user?.tier, isAdmin]);
 
   // Note: We no longer auto-select recommended style since user now selects style BEFORE analysis
   // The analysis uses the user's selected style for context-aware generation
@@ -376,19 +396,16 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
     }
   }, [pipeline?.status, checkStatus]);
 
-  // Clear actionLoading when pipeline transitions to generating state
-  // This ensures smooth button state after Firestore updates
-  useEffect(() => {
-    const status = pipeline?.status;
-    if (status === 'generating-images' || status === 'batch-queued' || status === 'batch-processing') {
-      setActionLoading(false);
-    }
-  }, [pipeline?.status]);
+  const openNewDraft = (id: string) => {
+    previousPipelineIdParam.current = id;
+    setPipelineId(id);
+    router.push(`?id=${encodeURIComponent(id)}`, { scroll: false });
+  };
 
   // Handle image upload and pipeline creation
   const handleStartPipeline = async () => {
     if (!user) {
-      router.push(`/${locale}/auth?returnTo=${encodeURIComponent('/generate')}`);
+      router.push(`/${locale}/auth?returnTo=${encodeURIComponent(returnTo)}`);
       return;
     }
 
@@ -396,7 +413,7 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
       return;
     }
 
-    if (creditsLoading) return;
+    if (creditsLoading || actionLoading || analysisLoading || styleChangeRequested || !imageAnalysis) return;
 
     const viewCost = GEMINI_MODEL_OPTIONS[geminiModel].creditCost;
     if (credits < viewCost) {
@@ -417,10 +434,7 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
           );
         }
 
-        generateImages(pipelineId).catch((err) => {
-          console.error('Image generation failed:', err);
-          setActionLoading(false);
-        });
+        await generateImages(pipelineId);
         return;
       }
 
@@ -436,34 +450,27 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
         imageAnalysis || undefined,
         geminiModel
       );
-      setPipelineId(newPipelineId);
-
-      // Update URL with pipeline ID
-      router.push(`?id=${newPipelineId}`, { scroll: false });
-
-      generateImages(newPipelineId).catch((err) => {
-        console.error('Image generation failed:', err);
-        setActionLoading(false);
-      });
+      openNewDraft(newPipelineId);
+      await generateImages(newPipelineId);
     } catch (err) {
-      console.error('Failed to create pipeline:', err);
+      console.error('Failed to start view generation:', err);
+    } finally {
       setActionLoading(false);
     }
   };
 
   // Handle image analysis - creates draft pipeline after analysis completes
   const handleAnalyze = async () => {
-    if (!user || uploadedImages.length === 0) return;
+    if (!user || uploadedImages.length === 0 || actionLoading || analysisLoading) return;
 
+    setActionLoading(true);
     try {
       // Run analysis with current locale and selected style for context-aware results
       const result = await analyzeImage(uploadedImages[0].url, colorCount, 'fdm', locale, selectedStyle);
 
-      // Reset style change request flag after successful analysis
-      setStyleChangeRequested(false);
-
       if (pipelineId && pipeline?.status === 'draft') {
         await updateAnalysis(result, result.description, selectedStyle, geminiModel);
+        setStyleChangeRequested(false);
         return;
       }
 
@@ -481,11 +488,13 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
       );
 
       // Update state and URL so user can return to this draft
-      setPipelineId(newPipelineId);
-      router.push(`?id=${newPipelineId}`, { scroll: false });
+      openNewDraft(newPipelineId);
+      setStyleChangeRequested(false);
     } catch (err) {
       console.error('Analysis failed:', err);
       // Error is handled by useImageAnalysis hook
+    } finally {
+      setActionLoading(false);
     }
   };
 
@@ -496,9 +505,7 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
 
   // Handle style change confirmation - re-analyze with new style
   const handleStyleChangeConfirm = () => {
-    // Clear the displayed result; the next analysis updates the existing draft.
-    setAnalysis(null);
-    setStyleChangeRequested(false);
+    void handleAnalyze();
   };
 
   // Handle style change cancel - revert to original style
@@ -512,7 +519,7 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
 
   // Handle mesh generation with provider selection
   const handleStartMesh = async () => {
-    if (creditsLoading) return;
+    if (creditsLoading || actionLoading || regenerateLoading || pipeline?.status !== 'images-ready') return;
 
     if (credits < PROVIDER_OPTIONS[selectedProvider].creditCost) {
       onNoCredits();
@@ -532,7 +539,10 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
   // Check if regeneration is allowed (within limit)
   const regenerationsUsed = pipeline?.regenerationsUsed || 0;
   const regenerationsRemaining = MAX_REGENERATIONS - regenerationsUsed;
-  const canRegenerate = regenerationsRemaining > 0;
+  const savedViewModel = pipeline?.settings.geminiModel ?? DEFAULT_GEMINI_MODEL;
+  const savedViewCost = (GEMINI_MODEL_OPTIONS[savedViewModel] ?? GEMINI_MODEL_OPTIONS[DEFAULT_GEMINI_MODEL]).creditCost;
+  const correctionsIncluded = (pipeline?.creditsCharged.views ?? 0) >= savedViewCost;
+  const canRegenerate = regenerationsRemaining > 0 && correctionsIncluded;
 
   // Open regenerate dialog
   const openRegenerateDialog = (viewType: 'mesh' | 'texture', angle: string) => {
@@ -623,10 +633,10 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
                 {t('styles.reanalyzeRequired')}
               </span>
               <div className="flex gap-2">
-                <Button size="sm" variant="outline" onClick={handleStyleChangeCancel}>
+                <Button size="sm" variant="outline" onClick={handleStyleChangeCancel} disabled={analysisLoading || actionLoading}>
                   {t('buttons.cancel')}
                 </Button>
-                <Button size="sm" onClick={handleStyleChangeConfirm}>
+                <Button size="sm" onClick={handleStyleChangeConfirm} disabled={analysisLoading || actionLoading}>
                   {t('styles.reanalyze')}
                 </Button>
               </div>
@@ -658,12 +668,15 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
 
           {/* View Model Selector - shows after analysis completes */}
           {imageAnalysis && !styleChangeRequested && (
-            <ViewModelSelector
-              value={geminiModel}
-              onChange={setGeminiModel}
-              disabled={actionLoading}
-              onUpgradeClick={() => setShowUpgradePrompt(true)}
-            />
+            <details className="rounded-2xl border bg-card p-4">
+              <summary className="cursor-pointer text-sm font-medium">{t('options')} · {GEMINI_MODEL_OPTIONS[geminiModel].name}</summary>
+              <ViewModelSelector
+                value={geminiModel}
+                onChange={setGeminiModel}
+                disabled={actionLoading}
+                onUpgradeClick={() => setShowUpgradePrompt(true)}
+              />
+            </details>
           )}
 
           {/* Start button - only show after analysis completes and no style change pending */}
@@ -673,7 +686,7 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
                 <Button
                   size="lg"
                   onClick={handleStartPipeline}
-                  disabled={uploadedImages.length === 0 || actionLoading || authLoading || creditsLoading || styleChangeRequested}
+                  disabled={uploadedImages.length === 0 || actionLoading || analysisLoading || authLoading || creditsLoading || styleChangeRequested}
                   className="px-8"
                 >
                   {actionLoading ? (
@@ -697,7 +710,7 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
             <Upload className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
             <p className="text-muted-foreground mb-4">{t('buttons.pleaseSignIn')}</p>
             <Button
-              onClick={() => router.push(`/${locale}/auth?returnTo=${encodeURIComponent('/generate')}`)}
+              onClick={() => router.push(`/${locale}/auth?returnTo=${encodeURIComponent(returnTo)}`)}
             >
               {t('buttons.signIn')}
             </Button>
@@ -710,9 +723,6 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
   // Step 1b: Draft with analysis - preview analysis results and multi-view grid
   // User can edit description/colors, view/upload multi-view images, then proceed
   const renderDraftWithAnalysis = () => {
-    const hasAllMeshImages = pipeline?.meshImages &&
-      Object.keys(pipeline.meshImages).length === 4;
-
     // Check if any multi-view images exist
     const hasSomeImages = (pipeline?.meshImages && Object.keys(pipeline.meshImages).length > 0);
 
@@ -732,7 +742,7 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
                 <div key={idx} className="relative w-24 h-24 rounded-lg overflow-hidden bg-black">
                   <FillImage
                     src={img.url}
-                    alt={`Reference ${idx + 1}`}
+                    alt={t('images.referenceImages')}
                     className="object-contain"
                     sizes="96px"
                   />
@@ -763,10 +773,10 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
               {t('styles.reanalyzeRequired')}
             </span>
             <div className="flex gap-2">
-              <Button size="sm" variant="outline" onClick={handleStyleChangeCancel}>
+              <Button size="sm" variant="outline" onClick={handleStyleChangeCancel} disabled={analysisLoading || actionLoading}>
                 {t('buttons.cancel')}
               </Button>
-              <Button size="sm" onClick={handleStyleChangeConfirm}>
+              <Button size="sm" onClick={handleStyleChangeConfirm} disabled={analysisLoading || actionLoading}>
                 {t('styles.reanalyze')}
               </Button>
             </div>
@@ -796,12 +806,15 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
 
         {/* View Model Selector - shows after analysis completes */}
         {imageAnalysis && !styleChangeRequested && (
-          <ViewModelSelector
-            value={geminiModel}
-            onChange={setGeminiModel}
-            disabled={actionLoading}
-            onUpgradeClick={() => setShowUpgradePrompt(true)}
-          />
+          <details className="rounded-2xl border bg-card p-4">
+            <summary className="cursor-pointer text-sm font-medium">{t('options')} · {GEMINI_MODEL_OPTIONS[geminiModel].name}</summary>
+            <ViewModelSelector
+              value={geminiModel}
+              onChange={setGeminiModel}
+              disabled={actionLoading}
+              onUpgradeClick={() => setShowUpgradePrompt(true)}
+            />
+          </details>
         )}
 
         {/* Multi-view grid (if images exist) - only show mesh images for 3D printing */}
@@ -809,80 +822,24 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
           <MultiViewGrid
             meshImages={pipeline?.meshImages || {}}
             isGenerating={false}
-            onRegenerateView={(viewType, angle) => openRegenerateDialog(viewType, angle)}
             disabled={actionLoading}
           />
         )}
 
         {/* Action buttons */}
         <div className="flex flex-col items-stretch justify-center gap-4 pt-4 sm:flex-row sm:flex-wrap sm:items-center">
-          {!hasSomeImages ? (
-            // No multi-view images yet - show "Generate views" button
-            <Button
-              size="lg"
-              onClick={handleStartPipeline}
-              disabled={actionLoading || creditsLoading || isGeneratingImages}
-              className="px-8"
-            >
-              {actionLoading || isGeneratingImages ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  {t('buttons.generating')}
-                </>
-              ) : (
-                <>
-                  <Images className="mr-2 h-4 w-4" />
-                  {t('buttons.generateViewsWithCredits', { credits: GEMINI_MODEL_OPTIONS[geminiModel].creditCost })}
-                </>
-              )}
-            </Button>
-          ) : hasAllMeshImages ? (
-            // All 4 mesh images ready - proceed to mesh generation
-            <Button
-              size="lg"
-              onClick={handleStartMesh}
-              disabled={actionLoading || creditsLoading}
-              className="px-8"
-            >
-              {actionLoading ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  {t('buttons.processing')}
-                </>
-              ) : (
-                <>
-                  <Box className="mr-2 h-4 w-4" />
-                  {t('buttons.nextStepWithCredits', { credits: PROVIDER_OPTIONS[selectedProvider].creditCost })}
-                </>
-              )}
-            </Button>
-          ) : (
-            // Some images exist but not all - show both options
-            <>
-              <Button
-                variant="outline"
-                size="lg"
-                onClick={handleStartPipeline}
-                disabled={actionLoading || creditsLoading || isGeneratingImages}
-              >
-                {actionLoading || isGeneratingImages ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                ) : (
-                  <RefreshCw className="mr-2 h-4 w-4" />
-                )}
-                {actionLoading || isGeneratingImages ? t('buttons.generating') : t('step1.regenerateAll')}
-              </Button>
-              <Button
-                size="lg"
-                onClick={handleStartMesh}
-                disabled={actionLoading || creditsLoading || !hasAllMeshImages}
-                className="px-8"
-              >
-                <Box className="mr-2 h-4 w-4" />
-                {t('buttons.nextStepWithCredits', { credits: PROVIDER_OPTIONS[selectedProvider].creditCost })}
-              </Button>
-            </>
-          )}
+          <Button
+            size="lg"
+            onClick={hasSomeImages ? () => setConfirm('views') : handleStartPipeline}
+            disabled={actionLoading || analysisLoading || creditsLoading || isGeneratingImages || styleChangeRequested || !imageAnalysis}
+            className="px-8"
+          >
+            {actionLoading || isGeneratingImages ? (
+              <><Loader2 className="animate-spin" />{t('buttons.generating')}</>
+            ) : (
+              <><Images />{t(hasSomeImages ? 'replaceViews' : 'buttons.generateViewsWithCredits', { credits: GEMINI_MODEL_OPTIONS[geminiModel].creditCost })}</>
+            )}
+          </Button>
         </div>
       </div>
     );
@@ -891,10 +848,6 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
   // Step 1c: Images ready - preview all 4 mesh views, can replace individual, then proceed to mesh
   const renderImagesReadyStep = () => {
     const meshAngles: PipelineMeshAngle[] = ['front', 'back', 'left', 'right'];
-
-    // Get mode info for display
-    const currentMode = pipeline?.generationMode || generationMode;
-    const modeInfo = GENERATION_MODE_OPTIONS[currentMode];
 
     return (
       <div className="space-y-7">
@@ -907,7 +860,7 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
                 <div key={idx} className="relative w-16 h-16 rounded-lg overflow-hidden bg-black">
                   <FillImage
                     src={img.url}
-                    alt={`Reference ${idx + 1}`}
+                    alt={t('images.referenceImages')}
                     className="object-contain"
                     sizes="64px"
                   />
@@ -923,44 +876,40 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
           <div>
             <div className="flex items-center justify-between mb-4">
               <h4 className="text-sm font-medium">{t('images.meshImages')}</h4>
-              <Badge variant="outline" className="text-xs">{modeInfo?.meshStyle || t('images.defaultMeshStyle')}</Badge>
+              <Badge variant="outline" className="text-xs">
+                {!correctionsIncluded ? t('images.reviewOnly')
+                  : canRegenerate ? t('images.remaining', { count: regenerationsRemaining }) : t('images.limitReached')}
+              </Badge>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               {meshAngles.map((angle) => {
                 const image = pipeline?.meshImages[angle];
                 return (
-                  <div key={angle} className="relative group rounded-xl overflow-hidden bg-muted">
-                    {image ? (
-                      <div className="relative aspect-square w-full">
-                        <FillImage
-                          src={image.url}
-                          alt={`${angle} view`}
-                          className="object-cover"
-                          sizes="(min-width: 768px) 25vw, 50vw"
-                        />
-                      </div>
-                    ) : (
-                      <Skeleton className="w-full aspect-square" />
-                    )}
-                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div key={angle} className="rounded-xl overflow-hidden border bg-muted">
+                    <button
+                      type="button"
+                      className="relative aspect-square w-full block focus-visible:outline-2 focus-visible:outline-primary focus-visible:-outline-offset-2"
+                      onClick={() => setPreviewAngle(angle)}
+                      disabled={!image}
+                      aria-label={t('viewPreview.open', { angle: t(`angles.${angle}`) })}
+                    >
+                      {image ? (
+                        <FillImage src={image.url} alt={t(`angles.${angle}`)} className="object-contain" sizes="(min-width: 768px) 25vw, 50vw" />
+                      ) : <Skeleton className="w-full h-full" />}
+                    </button>
+                    <div className="p-2 space-y-1">
+                      <p className="text-sm font-medium">{t(`angles.${angle}`)}</p>
                       <Button
                         size="sm"
-                        variant="secondary"
+                        variant="outline"
+                        className="min-h-11 w-full"
                         onClick={() => openRegenerateDialog('mesh', angle)}
                         disabled={actionLoading || regenerateLoading || !canRegenerate}
                       >
                         <RefreshCw className="h-4 w-4 mr-1" />
                         {t('images.regenerate')}
                       </Button>
-                      {canRegenerate ? (
-                        <span className="text-xs text-white/70">{t('images.remaining', { count: regenerationsRemaining })}</span>
-                      ) : (
-                        <span className="text-xs text-red-300">{t('images.limitReached')}</span>
-                      )}
                     </div>
-                    <span className="absolute bottom-2 left-2 text-xs font-medium text-white bg-black/50 px-2 py-0.5 rounded">
-                      {t(`angles.${angle}`)}
-                    </span>
                   </div>
                 );
               })}
@@ -968,32 +917,34 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
           </div>
         </div>
 
-        {/* 3D 生成引擎選擇 */}
-        <div className="mt-6">
-          <ProviderSelector
-            value={selectedProvider}
-            onChange={setSelectedProvider}
-            disabled={actionLoading}
-            showCredits={true}
-            providers={['tripo', 'hunyuan', 'hitem3d']}
-            onUpgradeClick={() => setShowUpgradePrompt(true)}
-          />
-        </div>
+        <details className="rounded-2xl border bg-card p-4">
+          <summary className="cursor-pointer text-sm font-medium">{t('options')} · {PROVIDER_OPTIONS[selectedProvider].label}</summary>
+          <div className="mt-6">
+            <ProviderSelector
+              value={selectedProvider}
+              onChange={provider => { setSelectedProvider(provider); setProviderOptions({}); }}
+              disabled={actionLoading}
+              showCredits={true}
+              providers={['tripo', 'hunyuan', 'hitem3d']}
+              onUpgradeClick={() => setShowUpgradePrompt(true)}
+            />
+          </div>
 
-        {/* Provider-specific options (Hunyuan face count, HiTem3D resolution) */}
-        <div className="mt-4">
-          <ProviderOptionsPanel
-            provider={selectedProvider}
-            options={providerOptions}
-            onChange={setProviderOptions}
-            disabled={actionLoading}
-            onUpgradeClick={() => setShowUpgradePrompt(true)}
-          />
-        </div>
+          {/* Provider-specific options (Hunyuan face count, HiTem3D resolution) */}
+          <div className="mt-4">
+            <ProviderOptionsPanel
+              provider={selectedProvider}
+              options={providerOptions}
+              onChange={setProviderOptions}
+              disabled={actionLoading}
+              onUpgradeClick={() => setShowUpgradePrompt(true)}
+            />
+          </div>
+        </details>
 
         {/* Action button - proceed to mesh generation */}
         <div className="flex justify-center pt-4">
-          <Button size="lg" onClick={handleStartMesh} disabled={actionLoading || creditsLoading} className="px-8">
+          <Button size="lg" onClick={() => setConfirm('mesh')} disabled={actionLoading || creditsLoading || regenerateLoading || !meshAngles.every(angle => pipeline?.meshImages[angle]?.url)} className="px-8">
             {actionLoading ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -1467,7 +1418,7 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
                 onClick={() => {
                   setPipelineId(null);
                   resetLocalDraftState();
-                  router.push(`/${locale}/generate`, { scroll: false });
+                  router.push(`/${locale}/generate?mode=cloud`, { scroll: false });
                 }}
               >
                 {t('completion.createNew')}
@@ -1487,9 +1438,10 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
   };
 
   // Handle retry for failed pipelines
+  const retryProvider = pipeline?.settings.provider ?? 'hitem3d';
   const handleRetry = async () => {
-    if (!pipelineId || !pipeline) return;
-
+    if (!pipelineId || !pipeline || actionLoading || creditsLoading) return;
+    if (credits < retryCost) { onNoCredits(); return; }
     setActionLoading(true);
     try {
       // Retry based on which step failed
@@ -1497,7 +1449,7 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
         await generateImages(pipelineId);
       } else if (pipeline.errorStep === 'generating-mesh') {
         // Use the provider from pipeline settings (what was originally selected)
-        await startMeshGeneration(pipeline.settings.provider, pipeline.settings.providerOptions);
+        await startMeshGeneration(retryProvider, pipeline.settings.providerOptions);
       } else if (pipeline.errorStep === 'generating-texture') {
         await startTextureGeneration();
       }
@@ -1509,7 +1461,7 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
   };
 
   // Main render
-  if (pipelineLoading && pipelineId) {
+  if (authLoading || (user && pipelineLoading && pipelineId)) {
     return (
       <div className="space-y-4">
         <Skeleton className="h-12 w-full" />
@@ -1517,6 +1469,17 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
       </div>
     );
   }
+
+  if (!user) return renderUploadStep();
+  const retryCost = pipeline?.errorStep === 'generating-mesh'
+    ? PROVIDER_OPTIONS[retryProvider].creditCost
+    : pipeline?.errorStep === 'generating-texture'
+      ? PIPELINE_CREDIT_COSTS.TEXTURE_GENERATION
+      : savedViewCost;
+  const viewCost = GEMINI_MODEL_OPTIONS[geminiModel].creditCost;
+  const confirmProvider = confirm === 'retry' ? retryProvider : selectedProvider;
+  const confirmOptions = confirm === 'retry' ? pipeline?.settings.providerOptions : providerOptions;
+  const meshCost = PROVIDER_OPTIONS[selectedProvider].creditCost;
 
   // Check if currently processing (image generation in progress)
   // Draft with analysis is NOT processing - user is previewing
@@ -1527,6 +1490,14 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
 
   return (
     <div className="space-y-7">
+      <ViewComparisonDialog
+        angle={previewAngle}
+        onAngleChange={setPreviewAngle}
+        images={pipeline?.meshImages ?? {}}
+        originalUrl={pipeline?.inputImages[0]?.url}
+        onRegenerate={(angle) => { setPreviewAngle(null); openRegenerateDialog('mesh', angle); }}
+        canRegenerate={canRegenerate && !actionLoading && !regenerateLoading}
+      />
       <PipelineProgressBar
         currentStep={displayStep}
         isFailed={isFailed}
@@ -1536,15 +1507,32 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
         onStepClick={handleStepClick}
       />
 
-      {pipeline?.status === 'failed' || error ? (
+      {user && (!pipelineId || pipeline?.status === 'draft') && (
+        <div className="rounded-lg border bg-muted/30 p-4 text-sm space-y-1">
+          <p className="font-medium">{t('costEstimate.total', { views: viewCost, mesh: meshCost, total: viewCost + meshCost })}</p>
+          <p className="text-muted-foreground">{t('costEstimate.details')}</p>
+          {!creditsLoading && credits < viewCost + meshCost && (
+            <p className="text-amber-800 dark:text-amber-300">{t('costEstimate.shortfall', { credits, missing: viewCost + meshCost - credits })}</p>
+          )}
+        </div>
+      )}
+
+      {error && pipeline && pipeline.status !== 'failed' && (
+        <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          <p className="font-medium">{t('recoverableError')}</p>
+          <p>{error}</p>
+        </div>
+      )}
+
+      {pipeline?.status === 'failed' || (error && !pipeline) ? (
         <PipelineErrorState
           pipeline={pipeline}
           error={error}
-          onRetry={handleRetry}
+          onRetry={async () => setConfirm('retry')}
           onReset={() => {
             setPipelineId(null);
             resetLocalDraftState();
-            router.push(`/${locale}/generate`, { scroll: false });
+            router.push(`/${locale}/generate?mode=cloud`, { scroll: false });
           }}
           isRetrying={actionLoading}
         />
@@ -1574,6 +1562,34 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
         renderCompleteStep()
       ) : (
         renderUploadStep()
+      )}
+
+      {confirm && (
+        <Dialog open onOpenChange={open => { if (!open) setConfirm(null); }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{t('reviewCharge')}</DialogTitle>
+              <DialogDescription>{confirm === 'mesh' ? t('confirmMesh', { credits: meshCost })
+                : confirm === 'views' ? t('confirmViews', { credits: viewCost }) : t('confirmRetry', { credits: retryCost })}</DialogDescription>
+            </DialogHeader>
+            {(confirm === 'mesh' || (confirm === 'retry' && pipeline?.errorStep === 'generating-mesh')) && (
+              <p className="rounded-xl bg-muted p-3 text-sm font-medium">
+                {PROVIDER_OPTIONS[confirmProvider].label}
+                {confirmProvider === 'hitem3d' && ` · ${confirmOptions?.resolution ?? 512}`}
+                {confirmProvider === 'hunyuan' && confirmOptions?.faceCount && ` · ${confirmOptions.faceCount.toLocaleString(locale)}`}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setConfirm(null)}>{t('buttons.cancel')}</Button>
+              <Button disabled={actionLoading || creditsLoading || regenerateLoading} onClick={() => {
+                setConfirm(null);
+                if (confirm === 'mesh') void handleStartMesh();
+                else if (confirm === 'views') void handleStartPipeline();
+                else void handleRetry();
+              }}>{t('confirm')}</Button>
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
 
       {/* Regenerate dialog */}

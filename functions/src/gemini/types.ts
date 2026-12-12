@@ -48,6 +48,7 @@ export interface GeminiResponse {
           data: string;
         };
         text?: string;
+        thought?: boolean; // Internal drafts are not final generated images
         thoughtSignature?: string; // Gemini 3 Pro Image specific
       }>;
     };

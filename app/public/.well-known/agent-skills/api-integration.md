@@ -9,10 +9,10 @@ Use this skill when an agent or developer needs to discover Dream Forge API meta
 
 ## Discovery Order
 
-1. Fetch `https://dreamforge.app/.well-known/api-catalog`.
-2. Follow the `service-desc` link to `https://dreamforge.app/.well-known/openapi.json`.
-3. Read `https://dreamforge.app/docs/api/` for human-oriented notes.
-4. For protected resources, read `https://dreamforge.app/.well-known/oauth-protected-resource`.
+1. Fetch `https://dreamforge-66998.web.app/.well-known/api-catalog`.
+2. Follow the `service-desc` link to `https://dreamforge-66998.web.app/.well-known/openapi.json`.
+3. Read `https://dreamforge-66998.web.app/docs/api/` for human-oriented notes.
+4. For protected resources, read `https://dreamforge-66998.web.app/.well-known/oauth-protected-resource`.
 
 ## Authentication
 

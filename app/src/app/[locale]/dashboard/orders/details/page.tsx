@@ -9,7 +9,7 @@
 
 import { useEffect, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { useTranslations } from 'next-intl';
+import { useTranslations, useLocale } from 'next-intl';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { UserHeader } from '@/components/layout/headers';
 import { Link } from '@/i18n/navigation';
@@ -48,12 +48,18 @@ import { httpsCallable } from 'firebase/functions';
 import { functions } from '@/lib/firebase';
 import { useUserOrders } from '@/hooks/useOrders';
 import type { Order, OrderStatus, OrderStatusChange } from '@/types/order';
-import { ORDER_STATUS_LABELS, CANCELLABLE_STATUSES } from '@/types/order';
+import { formatOrderAmount } from '@/lib/order-amount';
+import { CANCELLABLE_STATUSES } from '@/types/order';
 
 function OrderDetailsContent() {
   const searchParams = useSearchParams();
   const orderId = searchParams.get('id');
+  return <OrderDetail key={orderId} orderId={orderId} />;
+}
+
+function OrderDetail({ orderId }: { orderId: string | null }) {
   const t = useTranslations('orders');
+  const locale = useLocale();
 
   const {
     cancelOrder,
@@ -67,6 +73,7 @@ function OrderDetailsContent() {
 
   // Fetch order details
   useEffect(() => {
+    let active = true;
     const fetchOrder = async () => {
       if (!functions || !orderId) return;
 
@@ -76,15 +83,18 @@ function OrderDetailsContent() {
           'getOrderDetails'
         );
         const result = await getOrderDetailsFn({ orderId });
-        setOrder(result.data.order);
+        if (active) setOrder(result.data.order);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load order');
+        if (!active) return;
+        const code = err instanceof Error && 'code' in err ? err.code : null;
+        setError(code === 'functions/not-found' || code === 'functions/permission-denied' ? 'notFound' : 'loadError');
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     fetchOrder();
+    return () => { active = false; };
   }, [orderId]);
 
   // Handle cancel
@@ -100,27 +110,27 @@ function OrderDetailsContent() {
   const getStatusConfig = (status: OrderStatus) => {
     switch (status) {
       case 'pending':
-        return { icon: Clock, color: 'text-yellow-500', bg: 'bg-yellow-500/10' };
+        return { icon: Clock, color: 'text-yellow-800 dark:text-yellow-300', bg: 'bg-yellow-500/10' };
       case 'confirmed':
-        return { icon: CheckCircle2, color: 'text-blue-500', bg: 'bg-blue-500/10' };
+        return { icon: CheckCircle2, color: 'text-blue-800 dark:text-blue-300', bg: 'bg-blue-500/10' };
       case 'printing':
         return { icon: Printer, color: 'text-primary', bg: 'bg-primary/10' };
       case 'quality_check':
-        return { icon: AlertTriangle, color: 'text-orange-500', bg: 'bg-orange-500/10' };
+        return { icon: AlertTriangle, color: 'text-orange-800 dark:text-orange-300', bg: 'bg-orange-500/10' };
       case 'shipping':
-        return { icon: Truck, color: 'text-cyan-500', bg: 'bg-cyan-500/10' };
+        return { icon: Truck, color: 'text-cyan-800 dark:text-cyan-300', bg: 'bg-cyan-500/10' };
       case 'delivered':
-        return { icon: CheckCircle2, color: 'text-green-500', bg: 'bg-green-500/10' };
+        return { icon: CheckCircle2, color: 'text-green-800 dark:text-green-300', bg: 'bg-green-500/10' };
       case 'cancelled':
       case 'refunded':
-        return { icon: XCircle, color: 'text-gray-500', bg: 'bg-gray-500/10' };
+        return { icon: XCircle, color: 'text-gray-800 dark:text-gray-300', bg: 'bg-gray-500/10' };
       default:
-        return { icon: Package, color: 'text-gray-500', bg: 'bg-gray-500/10' };
+        return { icon: Package, color: 'text-gray-800 dark:text-gray-300', bg: 'bg-gray-500/10' };
     }
   };
 
   const formatDate = (dateStr: string) => {
-    return new Date(dateStr).toLocaleDateString('zh-TW', {
+    return new Date(dateStr).toLocaleDateString(locale, {
       year: 'numeric',
       month: 'long',
       day: 'numeric',
@@ -129,34 +139,7 @@ function OrderDetailsContent() {
     });
   };
 
-  const formatPrice = (cents: number) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-    }).format(cents / 100);
-  };
-
-  if (!orderId) {
-    return (
-      <div className="min-h-screen bg-background">
-        <UserHeader />
-        <main className="studio-shell py-10 sm:py-14">
-          <Card>
-            <CardContent className="flex flex-col items-center justify-center px-5 py-20 text-center">
-              <XCircle className="h-16 w-16 text-destructive/50 mb-4" />
-              <h3 className="mb-3 text-2xl font-semibold tracking-tight">{t('orderDetails.notFound')}</h3>
-              <p className="mb-6 max-w-md text-sm leading-relaxed text-muted-foreground">{t('orderDetails.notFoundDescription')}</p>
-              <Button asChild>
-                <Link href="/dashboard/orders">{t('orderDetails.backToOrders')}</Link>
-              </Button>
-            </CardContent>
-          </Card>
-        </main>
-      </div>
-    );
-  }
-
-  if (loading) {
+  if (loading && orderId && functions) {
     return (
       <div className="min-h-screen bg-background">
         <UserHeader />
@@ -177,8 +160,14 @@ function OrderDetailsContent() {
           <Card>
             <CardContent className="flex flex-col items-center justify-center px-5 py-20 text-center">
               <XCircle className="h-16 w-16 text-destructive/50 mb-4" />
-              <h3 className="mb-3 text-2xl font-semibold tracking-tight">{t('orderDetails.notFound')}</h3>
-              <p className="mb-6 max-w-md text-sm leading-relaxed text-muted-foreground">{error || t('orderDetails.notFoundDescription')}</p>
+              {error === 'loadError' ? (
+                <h1 className="mb-6 text-xl font-semibold" role="alert">{t('myOrders.loadError')}</h1>
+              ) : (
+                <>
+                  <h1 className="mb-3 text-2xl font-semibold tracking-tight">{t('orderDetails.notFound')}</h1>
+                  <p className="mb-6 max-w-md text-sm leading-relaxed text-muted-foreground">{t('orderDetails.notFoundDescription')}</p>
+                </>
+              )}
               <Button asChild>
                 <Link href="/dashboard/orders">{t('orderDetails.backToOrders')}</Link>
               </Button>
@@ -189,6 +178,7 @@ function OrderDetailsContent() {
     );
   }
 
+  const formatPrice = (cents: number) => formatOrderAmount(cents, order.payment.currency, locale);
   const statusConfig = getStatusConfig(order.status);
   const StatusIcon = statusConfig.icon;
   const canCancel = CANCELLABLE_STATUSES.includes(order.status);
@@ -209,7 +199,7 @@ function OrderDetailsContent() {
         {/* Order header */}
         <div className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between mb-10">
           <div>
-            <h1 className="studio-page-title">
+            <h1 className="studio-page-title wrap-anywhere">
               {t('orderDetails.title')} #{order.id.slice(-8).toUpperCase()}
             </h1>
             <p className="studio-page-subtitle">
@@ -219,13 +209,13 @@ function OrderDetailsContent() {
 
           <Badge variant="secondary" className={`${statusConfig.bg} ${statusConfig.color} border-0 text-sm px-4 py-2`}>
             <StatusIcon className="mr-2 h-4 w-4" />
-            {ORDER_STATUS_LABELS[order.status]}
+            {t(`status.${order.status}`)}
           </Badge>
         </div>
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-6 wrap-anywhere lg:grid-cols-3">
           {/* Main content */}
-          <div className="lg:col-span-2 space-y-6">
+          <div className="min-w-0 space-y-6 wrap-anywhere lg:col-span-2">
             {/* Order items */}
             <Card>
               <CardHeader className="gap-3">
@@ -235,21 +225,21 @@ function OrderDetailsContent() {
                 {order.items.map((item) => (
                   <div key={item.id} className="flex gap-4 py-5 first:pt-0 last:pb-0">
                     {item.modelThumbnail ? (
-                      <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-2xl bg-muted">
+                      <div className="relative size-16 shrink-0 sm:size-24 overflow-hidden rounded-2xl bg-muted">
                         <FillImage
                           src={item.modelThumbnail}
-                          alt={item.modelName || 'Model'}
+                          alt=""
                           className="object-cover"
                           sizes="96px"
                         />
                       </div>
                     ) : (
-                      <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-2xl bg-muted">
+                      <div className="flex size-16 shrink-0 sm:size-24 items-center justify-center rounded-2xl bg-muted">
                         <Package className="h-8 w-8 text-muted-foreground" />
                       </div>
                     )}
-                    <div className="min-w-0 flex-1">
-                      <h4 className="mb-1 font-semibold">{item.modelName || 'Model'}</h4>
+                    <div className="min-w-0 flex-1 wrap-anywhere">
+                      <h4 className="mb-1 font-semibold">{item.modelName || t('orderDetails.items')}</h4>
                       <p className="text-sm text-muted-foreground">
                         {item.material} · {item.size}
                       </p>
@@ -418,9 +408,10 @@ function OrderDetailsContent() {
 
 function OrderTimeline({ statusHistory }: { statusHistory: OrderStatusChange[] }) {
   const t = useTranslations('orders');
+  const locale = useLocale();
 
   const formatDate = (dateStr: string) => {
-    return new Date(dateStr).toLocaleDateString('zh-TW', {
+    return new Date(dateStr).toLocaleDateString(locale, {
       month: 'short',
       day: 'numeric',
       hour: '2-digit',
@@ -447,7 +438,7 @@ function OrderTimeline({ statusHistory }: { statusHistory: OrderStatusChange[] }
           {/* Content */}
           <div className="flex-1 pb-2">
             <p className="font-medium">
-              {ORDER_STATUS_LABELS[change.to]}
+              {t(`status.${change.to}`)}
             </p>
             <p className="text-sm text-muted-foreground">
               {formatDate(change.changedAt)}

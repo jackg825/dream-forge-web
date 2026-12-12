@@ -317,14 +317,14 @@ export interface SessionDocument {
 
 /**
  * Pipeline Status for new simplified 3D generation workflow
- * Single flow: Upload → Gemini 6 images → Meshy mesh → Optional texture
+ * Single flow: Upload → Gemini 4 views → Mesh → Optional texture
  */
 export type PipelineStatus =
   | 'draft'              // Initial state, user uploading images
   | 'batch-queued'       // Batch job submitted, waiting to process
   | 'batch-processing'   // Batch job running on Gemini
-  | 'generating-images'  // Gemini generating 6 views (real-time mode)
-  | 'images-ready'       // 6 images ready for preview
+  | 'generating-images'  // Gemini generating 4 views (real-time mode)
+  | 'images-ready'       // 4 views ready for preview
   | 'generating-mesh'    // Meshy generating mesh (no texture)
   | 'mesh-ready'         // Mesh complete, texture optional
   | 'generating-texture' // Meshy generating texture
@@ -392,9 +392,7 @@ export interface PipelineSettings {
  *
  * Flow:
  * 1. User uploads 1+ images
- * 2. Gemini generates 6 images:
- *    - 4 mesh-optimized (7-color H2C style) for front/back/left/right
- *    - 2 texture-ready (full color) for front/back
+ * 2. Gemini generates front, back, left and right views
  * 3. User previews images, can regenerate individual views
  * 4. Meshy Multi-Image-to-3D generates mesh (5 credits)
  * 5. User previews mesh
@@ -430,6 +428,8 @@ export interface PipelineDocument {
   // Step 2: Gemini-generated mesh reference images
   // 4 mesh-optimized images (7-color simplified for 3D mesh)
   meshImages: Partial<Record<PipelineMeshAngle, PipelineProcessedImage>>;
+  styledReferenceAngle?: PipelineMeshAngle;
+  regenerationClaim?: { token: string; expiresAt: FirebaseFirestore.Timestamp };
 
   // Aggregated color palette from all mesh views (for texture consistency)
   aggregatedColorPalette?: {
@@ -439,7 +439,7 @@ export interface PipelineDocument {
 
   // Real-time generation progress tracking
   generationProgress?: {
-    phase: 'mesh-views' | 'complete';
+    phase: 'styled-reference' | 'mesh-views' | 'composite-generation' | 'uploading' | 'complete';
     meshViewsCompleted: number;     // 0-4
   };
 
@@ -458,6 +458,7 @@ export interface PipelineDocument {
 
   // Credit tracking
   creditsCharged: {
+    views?: number;
     mesh: number;     // 5 when mesh generated
     texture: number;  // 10 when texture generated
   };
@@ -492,6 +493,7 @@ export interface PipelineDocument {
 
   // Admin regeneration preview (temporary storage before confirmation)
   adminPreview?: AdminPreview;
+  adminPreviewClaim?: { token: string; expiresAt: FirebaseFirestore.Timestamp };
 
   // Admin action audit trail
   adminActions?: AdminAction[];

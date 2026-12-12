@@ -1,16 +1,16 @@
 ---
 title: Dream Forge
 description: AI-powered photo to 3D model creation for digital art, games, and 3D printing.
-canonical: https://dreamforge.app/en/
+canonical: https://dreamforge-66998.web.app/en/
 ---
 
 # Dream Forge
 
-Dream Forge turns photos into textured 3D models. Use the web app to upload images, select a style and generation provider, create a mesh, preview the result, and export files for digital use or 3D printing.
+Start with one photo. The local studio prepares a prompt for your own Codex subscription, splits a four-view sheet, and exports reference images. The signed-in cloud studio uses credits for generation. Physical printing and checkout are unavailable.
 
 ## Agent Entry Points
 
-- Start creating: <https://dreamforge.app/en/generate/>
-- Sign in: <https://dreamforge.app/en/auth/>
-- API docs: <https://dreamforge.app/docs/api/>
-- OpenAPI: <https://dreamforge.app/.well-known/openapi.json>
+- Start creating: <https://dreamforge-66998.web.app/en/generate/>
+- Sign in: <https://dreamforge-66998.web.app/en/auth/>
+- API docs: <https://dreamforge-66998.web.app/docs/api/>
+- OpenAPI: <https://dreamforge-66998.web.app/.well-known/openapi.json>

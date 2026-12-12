@@ -29,6 +29,7 @@ interface LightingControlsProps {
   onReset: () => void;
   /** Disabled state */
   disabled?: boolean;
+  portalContainer?: HTMLElement | null;
   /** Size variant */
   variant?: 'default' | 'compact';
 }
@@ -63,6 +64,7 @@ export function LightingControls({
   onAmbientIntensityChange,
   onReset,
   disabled = false,
+  portalContainer,
   variant = 'default',
 }: LightingControlsProps) {
   const t = useTranslations('viewer.lighting');
@@ -109,7 +111,7 @@ export function LightingControls({
       </div>
 
       {/* Controls */}
-      <div className={`flex-1 min-w-0 space-y-${isCompact ? '3' : '4'}`}>
+      <div className={isCompact ? 'min-w-0 flex-1 space-y-3' : 'min-w-0 flex-1 space-y-4'}>
         {/* Spotlight Intensity */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
@@ -122,13 +124,14 @@ export function LightingControls({
             </span>
           </div>
           <Slider
+            aria-label={t('spotlight')}
             value={[lighting.spotlight.intensity * 50]}
             onValueChange={handleSpotlightIntensityChange}
             min={0}
             max={100}
             step={5}
             disabled={disabled}
-            className="[&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-amber-400/80 [&_[data-slot=slider-thumb]]:border-amber-400"
+            className="h-7 [&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-amber-400/80 [&_[data-slot=slider-thumb]]:border-amber-400"
           />
         </div>
 
@@ -144,18 +147,19 @@ export function LightingControls({
             </span>
           </div>
           <Slider
+            aria-label={t('ambient')}
             value={[lighting.ambient.intensity * 100]}
             onValueChange={handleAmbientIntensityChange}
             min={0}
             max={100}
             step={5}
             disabled={disabled}
-            className="[&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-blue-400/80 [&_[data-slot=slider-thumb]]:border-blue-400"
+            className="h-7 [&_[data-slot=slider-track]]:bg-white/10 [&_[data-slot=slider-range]]:bg-blue-400/80 [&_[data-slot=slider-thumb]]:border-blue-400"
           />
         </div>
 
         {/* Color Picker + Reset Row */}
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-1">
           {/* Color Picker */}
           <Popover open={colorOpen} onOpenChange={setColorOpen}>
             <PopoverTrigger asChild>
@@ -163,7 +167,7 @@ export function LightingControls({
                 variant="ghost"
                 size="sm"
                 disabled={disabled}
-                className="h-8 px-2 gap-2 text-white/70 hover:text-white hover:bg-white/10"
+                className="h-11 px-1 gap-1 has-[>svg]:px-1 text-white/70 hover:text-white hover:bg-white/10"
               >
                 <div
                   className="w-4 h-4 rounded-full ring-1 ring-white/30"
@@ -174,6 +178,7 @@ export function LightingControls({
               </Button>
             </PopoverTrigger>
             <PopoverContent
+              container={portalContainer}
               className="w-auto p-3 bg-black/90 backdrop-blur-xl border-white/10"
               align="start"
             >
@@ -194,7 +199,8 @@ export function LightingControls({
                           : 'ring-white/20'}
                       `}
                       style={{ backgroundColor: preset.value }}
-                      title={preset.label}
+                      title={preset.value}
+                      aria-pressed={lighting.spotlight.color === preset.value}
                     >
                       {lighting.spotlight.color === preset.value && (
                         <Check className="absolute inset-0 m-auto w-4 h-4 text-black/60" />
@@ -207,6 +213,7 @@ export function LightingControls({
                 <div className="flex items-center gap-2 pt-2 border-t border-white/10">
                   <span className="text-xs text-white/50">{t('custom')}</span>
                   <input
+                    aria-label={t('custom')}
                     type="color"
                     value={lighting.spotlight.color}
                     onChange={(e) => onSpotlightColorChange(e.target.value)}
@@ -227,7 +234,7 @@ export function LightingControls({
             onClick={onReset}
             disabled={disabled || !hasChanges}
             className={`
-              h-8 px-2 gap-1.5 text-white/50 hover:text-white hover:bg-white/10
+              h-11 px-1 gap-1 has-[>svg]:px-1 text-white/50 hover:text-white hover:bg-white/10
               ${!hasChanges ? 'opacity-30' : ''}
             `}
           >

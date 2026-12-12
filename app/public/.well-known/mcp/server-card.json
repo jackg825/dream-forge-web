@@ -7,13 +7,13 @@
   },
   "transport": {
     "type": "webmcp",
-    "endpoint": "https://dreamforge.app/",
+    "endpoint": "https://dreamforge-66998.web.app/",
     "description": "Tools are registered in the browser with navigator.modelContext.registerTool() when the Dream Forge page loads."
   },
   "transports": [
     {
       "type": "webmcp",
-      "endpoint": "https://dreamforge.app/"
+      "endpoint": "https://dreamforge-66998.web.app/"
     }
   ],
   "capabilities": {
@@ -37,12 +37,12 @@
   ],
   "resources": [
     {
-      "uri": "https://dreamforge.app/.well-known/api-catalog",
+      "uri": "https://dreamforge-66998.web.app/.well-known/api-catalog",
       "name": "API catalog",
       "mimeType": "application/linkset+json"
     },
     {
-      "uri": "https://dreamforge.app/.well-known/agent-skills/index.json",
+      "uri": "https://dreamforge-66998.web.app/.well-known/agent-skills/index.json",
       "name": "Agent skills index",
       "mimeType": "application/json"
     }

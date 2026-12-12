@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import dynamic from 'next/dynamic';
 import { AuthGuard } from '@/components/auth/AuthGuard';
-import { UnifiedViewerToolbar } from '@/components/viewer/UnifiedViewerToolbar';
+import { ViewerToolbar } from '@/components/viewer/ViewerToolbar';
 import { DownloadPanel } from '@/components/viewer/DownloadPanel';
 import { useLighting } from '@/hooks/useLighting';
 import { useFullscreen } from '@/hooks/useFullscreen';
@@ -13,6 +13,7 @@ import { useARLaunch } from '@/hooks/useARLaunch';
 import { cn } from '@/lib/utils';
 import { LoadingSpinner } from '@/components/viewer/LoadingSpinner';
 import { useJob, useJobStatusPolling } from '@/hooks/useJobs';
+import { refreshJobUrls } from '@/lib/refresh-job-urls';
 import { Link, useRouter } from '@/i18n/navigation';
 import { deferStateUpdate } from '@/lib/defer-state-update';
 import { Card, CardContent } from '@/components/ui/card';
@@ -26,37 +27,30 @@ import {
   XCircle,
   Loader2,
   RefreshCw,
-  PanelRight,
-  Minimize,
+  Download,
 } from 'lucide-react';
 import type { JobStatus, ViewMode } from '@/types';
 import type { ModelViewerRef } from '@/components/viewer/ModelViewer';
-import { ViewerSidePanel } from '@/components/viewer/ViewerSidePanel';
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
+import { TranslatedModelViewerErrorBoundary } from '@/components/viewer/ModelViewerErrorBoundary';
 
 // Dynamic import for ModelViewer to avoid SSR issues with Three.js
 const ModelViewer = dynamic(
   () => import('@/components/viewer/ModelViewer').then((mod) => mod.ModelViewer),
   {
     ssr: false,
-    loading: () => (
-      <div className="flex h-full w-full items-center justify-center rounded-3xl bg-card">
-        <LoadingSpinner message="" />
-      </div>
-    ),
+    loading: () => <div className="flex h-full items-center justify-center"><Loader2 className="size-8 animate-spin" /></div>,
   }
 );
 
 function ViewerContentInner() {
+  const id = useSearchParams().get('id');
+  const jobId = id && !id.includes('/') ? id : null;
+  return <JobViewer key={jobId} jobId={jobId} />;
+}
+
+function JobViewer({ jobId }: { jobId: string | null }) {
   const t = useTranslations();
-  const searchParams = useSearchParams();
   const router = useRouter();
-  const jobId = searchParams.get('id');
 
   const { job, loading: jobLoading, error: jobError } = useJob(jobId || '');
 
@@ -68,38 +62,9 @@ function ViewerContentInner() {
   const [autoRotate, setAutoRotate] = useState(false);
 
   // Lighting state
-  const {
-    lighting,
-    updateSpotlightPosition,
-    updateSpotlightIntensity,
-    updateSpotlightColor,
-    updateAmbientIntensity,
-    resetLighting,
-  } = useLighting();
+  const lights = useLighting();
 
-  // Side panel state
-  const [isPanelOpen, setIsPanelOpen] = useState(true);
-  const [isMobile, setIsMobile] = useState(false);
-
-  // Detect mobile viewport
-  useEffect(() => {
-    const checkMobile = () => setIsMobile(window.innerWidth < 768);
-    checkMobile();
-    window.addEventListener('resize', checkMobile);
-    return () => window.removeEventListener('resize', checkMobile);
-  }, []);
-
-  // Persist panel state in localStorage
-  useEffect(() => {
-    const saved = localStorage.getItem('viewerPanelOpen');
-    if (saved !== null) {
-      return deferStateUpdate(() => setIsPanelOpen(JSON.parse(saved)));
-    }
-  }, []);
-
-  useEffect(() => {
-    localStorage.setItem('viewerPanelOpen', JSON.stringify(isPanelOpen));
-  }, [isPanelOpen]);
+  const [screenshotStatus, setScreenshotStatus] = useState<'success' | 'error' | null>(null);
 
   // Refs
   const viewerContainerRef = useRef<HTMLDivElement>(null);
@@ -110,11 +75,28 @@ function ViewerContentInner() {
     setViewerContainer(node);
   }, []);
 
-  // Check if GLB is available for textured mode
-  const hasTextures = Boolean(
-    job?.outputModelUrl?.includes('.glb') ||
-    job?.downloadFiles?.some((f) => f.name.endsWith('.glb') || f.name.endsWith('.gltf'))
-  );
+  // Only model formats supported by the viewer are passed to Three.js.
+  const [retryUrl, setRetryUrl] = useState<{ source: string; url: string } | null>(null);
+  const sourceUrl = job?.outputModelUrl ?? '';
+  const modelUrl = retryUrl?.source === sourceUrl ? retryUrl.url : sourceUrl;
+
+  async function retryModel() {
+    if (!job) return;
+    // The loader caches rejected requests. Evict the failing key even if
+    // signing returns the same URL or the refresh service is unavailable.
+    const { clearModelCache } = await import('@/components/viewer/ModelViewer');
+    clearModelCache(modelUrl);
+    try {
+      const { outputModelUrl } = await refreshJobUrls(job);
+      if (outputModelUrl) setRetryUrl({ source: sourceUrl, url: outputModelUrl });
+    } catch (error) {
+      console.warn('Could not refresh model URL, retrying the current link:', error);
+    }
+  }
+
+  const canPreview = /\.(glb|gltf|fbx|stl)(?:$|[?#])/i.test(modelUrl);
+
+  const hasTextures = /\.(glb|gltf|fbx)(?:$|[?#])/i.test(modelUrl);
 
   // Set default view mode based on printer type when job loads
   useEffect(() => {
@@ -138,25 +120,28 @@ function ViewerContentInner() {
     isLoading: arLoading,
     launchAR,
   } = useARLaunch({
-    glbUrl: job?.outputModelUrl || '',
-    // USDZ URL would be added here when backend conversion is ready
-    // usdzUrl: job?.outputModelUsdzUrl,
+    glbUrl: /\.glb(?:$|[?#])/i.test(modelUrl) ? modelUrl : '',
+    usdzUrl: job?.downloadFiles?.find((file) => /\.usdz$/i.test(file.name))?.url,
   });
 
   // Handlers
   const handleScreenshot = useCallback(() => {
-    const dataUrl = modelViewerRef.current?.takeScreenshot();
-    if (dataUrl) {
+    try {
+      const dataUrl = modelViewerRef.current?.takeScreenshot();
+      if (!dataUrl) throw new Error('Viewer canvas is unavailable');
       const link = document.createElement('a');
       link.download = `model-screenshot-${Date.now()}.png`;
       link.href = dataUrl;
       link.click();
+      setScreenshotStatus('success');
+    } catch (error) {
+      console.error('Screenshot failed:', error);
+      setScreenshotStatus('error');
     }
   }, []);
 
-  const handleFullscreen = toggleFullscreen;
-
   const handleReset = useCallback(() => {
+    setAutoRotate(false);
     modelViewerRef.current?.resetCamera();
   }, []);
 
@@ -215,7 +200,7 @@ function ViewerContentInner() {
             <XCircle className="mx-auto mb-6 h-10 w-10 text-destructive" />
             <h1 className="mb-4 text-[28px] font-semibold tracking-tight">{t('viewer.jobNotFound')}</h1>
             <p className="mb-8 text-[15px] leading-relaxed text-muted-foreground">
-              {jobError || t('viewer.jobNotFoundDescription')}
+              {t('viewer.jobNotFoundDescription')}
             </p>
             <Button asChild className="h-11 rounded-full px-6">
               <Link href="/dashboard">{t('viewer.backToDashboard')}</Link>
@@ -227,54 +212,25 @@ function ViewerContentInner() {
   }
 
   return (
-    <div className="dark min-h-screen bg-background text-foreground">
-      {/* Header - Dark themed for viewer */}
-      <header className="sticky top-0 z-50 border-b border-border bg-card/90 backdrop-blur-xl">
-        <div className="w-full px-5 py-4 sm:px-8">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <Button
-                variant="ghost"
-                size="icon"
-                asChild
-                className="rounded-full text-muted-foreground hover:bg-white/10 hover:text-white"
-              >
-                <Link href="/dashboard" aria-label={t('viewer.backToDashboard')}>
-                  <ArrowLeft className="h-5 w-5" />
-                </Link>
-              </Button>
-              <div>
-                <h1 className="text-lg font-semibold tracking-tight text-foreground">
-                  {t('viewer.title')}
-                </h1>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {job.settings.quality.toUpperCase()} • {job.settings.format.toUpperCase()}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3">
-              {/* Panel toggle button (desktop) */}
-              {!isMobile && job.status === 'completed' && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => setIsPanelOpen(!isPanelOpen)}
-                  aria-label={t('viewer.details')}
-                  className="rounded-full text-muted-foreground hover:bg-white/10 hover:text-white"
-                >
-                  <PanelRight className="h-5 w-5" />
-                </Button>
-              )}
-              {/* Status badge */}
-              <StatusBadge status={job.status} />
-            </div>
-          </div>
+    <div className="min-h-screen bg-background text-foreground">
+      <header className="border-b bg-card">
+        <div className="store-container flex flex-wrap items-center gap-3 py-3">
+          <Button variant="ghost" size="icon" asChild>
+            <Link href="/dashboard" aria-label={t('viewer.backToDashboard')}>
+              <ArrowLeft />
+            </Link>
+          </Button>
+          <h1 className="min-w-0 flex-1 text-lg font-semibold tracking-tight">{t('viewer.title')}</h1>
+          {job.status === 'completed' && modelUrl ? (
+            <Button asChild className="lg:hidden">
+              <a href="#model-files"><Download /> {t('download.downloadButton')}</a>
+            </Button>
+          ) : (
+            <StatusBadge status={job.status} />
+          )}
         </div>
       </header>
-
-      {/* Main content */}
-      <main className="w-full px-4 py-5 sm:px-8">
+      <main className="store-container py-5">
         {/* Processing state */}
         {isProcessing && currentStatus && (
           <Card className="mx-auto max-w-3xl rounded-[28px] border-border bg-card">
@@ -291,7 +247,7 @@ function ViewerContentInner() {
                     <div className="relative h-14 w-14 overflow-hidden rounded-xl ring-1 ring-border">
                       <FillImage
                         src={job.inputImageUrl}
-                        alt="Input"
+                        alt={t('viewer.sourceImage')}
                         className="object-cover"
                         sizes="56px"
                       />
@@ -323,11 +279,8 @@ function ViewerContentInner() {
               <p className="mb-5 text-[15px] leading-relaxed text-muted-foreground">
                 {job.error || t('viewer.errorOccurred')}
               </p>
-              <p className="mb-7 text-sm text-muted-foreground">
-                {t('viewer.creditRefunded')}
-              </p>
               <Button asChild className="h-11 rounded-full px-6">
-                <Link href="/" className="gap-2">
+                <Link href="/generate" className="gap-2">
                   <RefreshCw className="h-4 w-4" />
                   {t('viewer.tryAgain')}
                 </Link>
@@ -336,165 +289,93 @@ function ViewerContentInner() {
           </Card>
         )}
 
-        {/* Completed state with viewer */}
-        {job.status === 'completed' && job.outputModelUrl && (
-          <div className="relative">
-            {/* Pseudo-fullscreen backdrop (iOS) */}
-            {isPseudoFullscreen && (
+        {job.status === 'completed' && !modelUrl && (
+          <div role="alert" className="store-card mx-auto max-w-lg space-y-5 p-8 text-center">
+            <p>{t('viewer.modelUnavailable')}</p>
+            <Button onClick={() => window.location.reload()}>{t('common.retry')}</Button>
+          </div>
+        )}
+
+        {job.status === 'completed' && modelUrl && (
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+            {canPreview ? (
               <div
-                className="pseudo-fullscreen-backdrop"
-                onClick={toggleFullscreen}
-              />
-            )}
-
-            {/* Full-width 3D Viewer */}
-            <div
-              ref={handleViewerContainerRef}
-              className={cn(
-                'relative w-full overflow-hidden border border-border bg-card',
-                isPseudoFullscreen
-                  ? 'pseudo-fullscreen pseudo-fullscreen-safe pseudo-fullscreen-animate'
-                  : 'h-[calc(100dvh-140px)] min-h-[400px] rounded-[28px]'
-              )}
-              style={isFullscreen && !isPseudoFullscreen ? { height: '100vh' } : undefined}
-            >
-              {/* Close button for pseudo-fullscreen (iOS) */}
-              {isPseudoFullscreen && (
-                <button
-                  onClick={toggleFullscreen}
-                  className="absolute top-4 right-4 z-[10000] p-2.5 rounded-full
-                             bg-black/60 hover:bg-black/80 transition-colors
-                             text-white/80 hover:text-white"
-                  style={{
-                    marginTop: 'env(safe-area-inset-top, 0)',
-                    marginRight: 'env(safe-area-inset-right, 0)',
-                  }}
-                >
-                  <Minimize className="w-5 h-5" />
-                </button>
-              )}
-
-              <ModelViewer
-                ref={modelViewerRef}
-                modelUrl={job.outputModelUrl}
-                viewMode={viewMode}
-                backgroundColor={backgroundColor}
-                autoOrient={true}
-                showGrid={showGrid}
-                showAxes={showAxes}
-                autoRotate={autoRotate}
-                lighting={lighting}
-              />
-
-              {/* Floating Toolbar */}
-              <UnifiedViewerToolbar
-                viewMode={viewMode}
-                onViewModeChange={setViewMode}
-                hasTextures={hasTextures}
-                backgroundColor={backgroundColor}
-                onBackgroundChange={setBackgroundColor}
-                showGrid={showGrid}
-                onShowGridChange={setShowGrid}
-                showAxes={showAxes}
-                onShowAxesChange={setShowAxes}
-                autoRotate={autoRotate}
-                onAutoRotateChange={setAutoRotate}
-                lighting={lighting}
-                onSpotlightPositionChange={updateSpotlightPosition}
-                onSpotlightIntensityChange={updateSpotlightIntensity}
-                onSpotlightColorChange={updateSpotlightColor}
-                onAmbientIntensityChange={updateAmbientIntensity}
-                onLightingReset={resetLighting}
-                showLightingControls={true}
-                onScreenshot={handleScreenshot}
-                onFullscreen={handleFullscreen}
-                isFullscreen={isFullscreen}
-                onReset={handleReset}
-                onAR={launchAR}
-                arLoading={arLoading}
-                arSupported={isARSupported && isMobile}
-                portalContainer={viewerContainer}
-              />
-            </div>
-
-            {/* Desktop: Floating Side Panel */}
-            {!isMobile && (
-              <ViewerSidePanel
-                isOpen={isPanelOpen}
-                onToggle={() => setIsPanelOpen(!isPanelOpen)}
-                title={t('viewer.details')}
+                ref={handleViewerContainerRef}
+                className={cn(
+                  'flex h-[clamp(355px,68dvh,760px)] flex-col self-start overflow-hidden rounded-3xl border bg-card lg:h-[calc(100dvh-7rem)] lg:min-h-96',
+                  isPseudoFullscreen && 'pseudo-fullscreen pseudo-fullscreen-safe',
+                )}
               >
-                <DownloadPanel
-                  modelUrl={job.outputModelUrl}
-                  downloadFiles={job.downloadFiles}
-                  jobId={job.id}
-                  currentFormat={job.settings.format}
+                <div className="min-h-0 flex-1">
+                  <TranslatedModelViewerErrorBoundary key={modelUrl} onRetry={retryModel}>
+                    <ModelViewer
+                      ref={modelViewerRef}
+                      modelUrl={modelUrl}
+                      viewMode={viewMode}
+                      backgroundColor={backgroundColor}
+                      autoOrient
+                      showGrid={showGrid}
+                      showAxes={showAxes}
+                      autoRotate={autoRotate}
+                      lighting={lights.lighting}
+                    />
+                  </TranslatedModelViewerErrorBoundary>
+                </div>
+                <ViewerToolbar
+                  viewMode={viewMode}
+                  onViewModeChange={setViewMode}
+                  hasTextures={hasTextures}
+                  backgroundColor={backgroundColor}
+                  onBackgroundChange={setBackgroundColor}
+                  showGrid={showGrid}
+                  onShowGridChange={setShowGrid}
+                  showAxes={showAxes}
+                  onShowAxesChange={setShowAxes}
+                  autoRotate={autoRotate}
+                  onAutoRotateChange={setAutoRotate}
+                  lights={lights}
+                  docked
+                  onScreenshot={handleScreenshot}
+                  onFullscreen={toggleFullscreen}
+                  isFullscreen={isFullscreen}
+                  onReset={handleReset}
+                  onAR={launchAR}
+                  arLoading={arLoading}
+                  arSupported={isARSupported}
+                  portalContainer={viewerContainer}
                 />
-
-                {/* Source image */}
-                <Card className="rounded-2xl border-white/10 bg-white/5 text-white">
-                  <CardContent className="pt-1">
-                    <h3 className="mb-4 text-sm font-semibold text-white/90">{t('viewer.sourceImage')}</h3>
-                    <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-black/10 ring-1 ring-white/10">
+                {screenshotStatus && (
+                  <p className="px-4 pb-3 text-center text-sm" role={screenshotStatus === 'error' ? 'alert' : 'status'}>
+                    {t(`preview.screenshot.${screenshotStatus}`)}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p className="store-card self-start p-6">{t('viewer.errorBoundary.cannotLoadModel')}</p>
+            )}
+            <aside id="model-files" className="min-w-0 scroll-mt-4 space-y-4" tabIndex={-1}>
+              <DownloadPanel
+                modelUrl={modelUrl}
+                downloadFiles={job.downloadFiles}
+                jobId={job.id}
+                currentFormat={job.settings.format}
+              />
+              {job.inputImageUrl && (
+                <Card>
+                  <CardContent>
+                    <h2 className="mb-4 text-sm font-semibold">{t('viewer.sourceImage')}</h2>
+                    <div className="relative aspect-video overflow-hidden rounded-xl bg-muted">
                       <FillImage
                         src={job.inputImageUrl}
-                        alt="Source"
+                        alt={t('viewer.sourceImage')}
                         className="object-contain"
                         sizes="(min-width: 1024px) 320px, 100vw"
                       />
                     </div>
                   </CardContent>
                 </Card>
-              </ViewerSidePanel>
-            )}
-
-            {/* Mobile: Bottom Sheet */}
-            {isMobile && (
-              <>
-                {/* Floating action button to open sheet */}
-                <Button
-                  onClick={() => setIsPanelOpen(true)}
-                  aria-label={t('viewer.details')}
-                  className="fixed bottom-20 right-4 z-50 h-12 w-12 rounded-full bg-primary shadow-lg"
-                >
-                  <PanelRight className="h-5 w-5" />
-                </Button>
-
-                <Sheet open={isPanelOpen} onOpenChange={setIsPanelOpen}>
-                  <SheetContent
-                    side="bottom"
-                    className="dark h-[70vh] rounded-t-[28px] border-border bg-card text-foreground"
-                  >
-                    <SheetHeader className="pb-5">
-                      <SheetTitle className="text-xl font-semibold tracking-tight text-foreground">{t('viewer.details')}</SheetTitle>
-                    </SheetHeader>
-                    <div className="space-y-5 overflow-y-auto px-2 pb-8">
-                      <DownloadPanel
-                        modelUrl={job.outputModelUrl}
-                        downloadFiles={job.downloadFiles}
-                        jobId={job.id}
-                        currentFormat={job.settings.format}
-                      />
-
-                      {/* Source image */}
-                      <Card className="rounded-2xl border-white/10 bg-white/5 text-white">
-                        <CardContent className="pt-1">
-                          <h3 className="mb-4 text-sm font-semibold text-white/90">{t('viewer.sourceImage')}</h3>
-                          <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-black/10 ring-1 ring-white/10">
-                            <FillImage
-                              src={job.inputImageUrl}
-                              alt="Source"
-                              className="object-contain"
-                              sizes="100vw"
-                            />
-                          </div>
-                        </CardContent>
-                      </Card>
-                    </div>
-                  </SheetContent>
-                </Sheet>
-              </>
-            )}
+              )}
+            </aside>
           </div>
         )}
       </main>
@@ -536,7 +417,7 @@ function ProgressSteps({ currentStatus }: { currentStatus: JobStatus }) {
             >
               {isCompleted ? <CheckCircle2 className="h-4 w-4" /> : index + 1}
             </div>
-            <span className={cn('mt-3 text-center text-[11px] leading-relaxed', isActive ? 'font-medium text-[#66b3ff]' : 'text-muted-foreground')}>
+            <span className={cn('mt-3 text-center text-[11px] leading-relaxed', isActive ? 'font-medium text-primary' : 'text-muted-foreground')}>
               {step.label}
             </span>
           </li>
@@ -554,25 +435,25 @@ function StatusBadge({ status }: { status: string }) {
       case 'completed':
         return {
           icon: CheckCircle2,
-          className: 'bg-green-500/20 text-green-300 border-green-500/30',
+          className: 'bg-green-500/20 text-green-800 dark:text-green-300 border-green-500/30',
           label: t('status.badge.completed'),
         };
       case 'failed':
         return {
           icon: XCircle,
-          className: 'bg-red-500/20 text-red-300 border-red-500/30',
+          className: 'bg-red-500/20 text-red-800 dark:text-red-300 border-red-500/30',
           label: t('status.badge.failed'),
         };
       case 'pending':
         return {
           icon: Clock,
-          className: 'bg-yellow-500/20 text-yellow-300 border-yellow-500/30',
+          className: 'bg-yellow-500/20 text-yellow-800 dark:text-yellow-300 border-yellow-500/30',
           label: t('status.badge.pending'),
         };
       default:
         return {
           icon: Loader2,
-          className: 'bg-blue-500/20 text-blue-300 border-blue-500/30',
+          className: 'bg-blue-500/20 text-blue-800 dark:text-blue-300 border-blue-500/30',
           label: t('status.badge.processing'),
         };
     }

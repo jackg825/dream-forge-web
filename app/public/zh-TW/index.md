@@ -1,16 +1,16 @@
 ---
 title: Dream Forge
-description: 使用 AI 將照片轉換成可預覽、下載與 3D 列印的 3D 模型。
-canonical: https://dreamforge.app/zh-TW/
+description: 製作公仔四面圖、核對造型與預覽 3D 模型。
+canonical: https://dreamforge-66998.web.app/zh-TW/
 ---
 
 # Dream Forge
 
-Dream Forge 可將照片轉換成帶材質的 3D 模型。使用者可以上傳單張或多張圖片、選擇風格與生成服務、建立模型、在瀏覽器中預覽結果，並下載或送出列印。
+選一張照片，用工作室準備的指令和自己的 Codex 訂閱生成四面圖。匯入後即可在裝置上拆圖、核對並下載。雲端製圖與建模需登入並分別計點。目前尚未開放實體列印及付款。
 
 ## Agent 入口
 
-- 開始建立模型：<https://dreamforge.app/zh-TW/generate/>
-- 登入：<https://dreamforge.app/zh-TW/auth/>
-- API 文件：<https://dreamforge.app/docs/api/>
-- OpenAPI：<https://dreamforge.app/.well-known/openapi.json>
+- 開始建立模型：<https://dreamforge-66998.web.app/zh-TW/generate/>
+- 登入：<https://dreamforge-66998.web.app/zh-TW/auth/>
+- API 文件：<https://dreamforge-66998.web.app/docs/api/>
+- OpenAPI：<https://dreamforge-66998.web.app/.well-known/openapi.json>

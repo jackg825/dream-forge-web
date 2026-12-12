@@ -6,7 +6,7 @@
  * Provides hooks for managing orders, cart, and print configuration
  */
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '@/lib/firebase';
 import type {
@@ -45,7 +45,7 @@ interface UsePrintConfigReturn {
   loading: boolean;
   error: string | null;
   getPrice: (material: PrintMaterial, size: PrintSizeId) => number;
-  refresh: () => Promise<void>;
+  refresh: () => Promise<boolean>;
 }
 
 export function usePrintConfig(): UsePrintConfigReturn {
@@ -56,8 +56,15 @@ export function usePrintConfig(): UsePrintConfigReturn {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const configRequest = useRef(0);
+
   const refresh = useCallback(async () => {
-    if (!functions) return;
+    const request = ++configRequest.current;
+    if (!functions) {
+      setError('unavailable');
+      setLoading(false);
+      return false;
+    }
 
     setLoading(true);
     setError(null);
@@ -68,21 +75,27 @@ export function usePrintConfig(): UsePrintConfigReturn {
         'getPrintConfig'
       );
       const result = await getPrintConfigFn();
+      if (request !== configRequest.current) return false;
+      if (!result.data.success) throw new Error('getPrintConfig');
 
       setMaterials(result.data.materials);
       setSizes(result.data.sizes);
       setColors(result.data.colors);
       setPricing(result.data.pricing);
+      return true;
     } catch (err) {
+      if (request !== configRequest.current) return false;
       const message = err instanceof Error ? err.message : 'Failed to load print configuration';
       setError(message);
+      return false;
     } finally {
-      setLoading(false);
+      if (request === configRequest.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     refresh();
+    return () => { configRequest.current += 1; };
   }, [refresh]);
 
   const getPrice = useCallback(
@@ -237,7 +250,10 @@ export function useUserOrders(): UseUserOrdersReturn {
   const [cancellingOrder, setCancellingOrder] = useState(false);
 
   const fetchOrders = useCallback(async (limit = 20, offset = 0) => {
-    if (!functions) return;
+    if (!functions) {
+      setError('unavailable');
+      return;
+    }
 
     setLoading(true);
     setError(null);
@@ -249,7 +265,12 @@ export function useUserOrders(): UseUserOrdersReturn {
       >(functions, 'getUserOrders');
 
       const result = await getUserOrdersFn({ limit, offset });
-      setOrders(result.data.orders);
+      setOrders((previous) => {
+        if (!offset) return result.data.orders;
+        const byId = new Map(previous.map((order) => [order.id, order]));
+        for (const order of result.data.orders) byId.set(order.id, order);
+        return Array.from(byId.values());
+      });
       setPagination(result.data.pagination);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to fetch orders';
@@ -437,177 +458,84 @@ export function useShippingAddresses(): UseShippingAddressesReturn {
 // Admin Orders Hook
 // ============================================
 
-interface UseAdminOrdersReturn {
-  orders: AdminOrder[];
-  loading: boolean;
-  error: string | null;
-  pagination: {
-    total: number;
-    limit: number;
-    offset: number;
-    hasMore: boolean;
-  } | null;
-  stats: OrderStatsResponse | null;
-  fetchOrders: (filters?: {
-    status?: OrderStatus;
-    userId?: string;
-    fromDate?: string;
-    toDate?: string;
-    limit?: number;
-    offset?: number;
-  }) => Promise<void>;
-  fetchOrdersByStatus: (status: OrderStatus, limit?: number) => Promise<AdminOrder[]>;
-  fetchStats: () => Promise<void>;
-  updateOrderStatus: (request: UpdateOrderStatusRequest) => Promise<UpdateOrderStatusResponse | null>;
-  updateTracking: (
-    orderId: string,
-    tracking: { carrier: string; trackingNumber: string; trackingUrl?: string }
-  ) => Promise<boolean>;
-  updatingStatus: boolean;
-  updatingTracking: boolean;
+interface AdminOrderQuery {
+  status?: OrderStatus;
+  offset: number;
+  limit: number;
 }
 
-export function useAdminOrders(): UseAdminOrdersReturn {
+export type OrderChange = UpdateOrderStatusRequest | ({ orderId: string } & NonNullable<UpdateOrderStatusRequest['tracking']>);
+
+export function useAdminOrders() {
   const [orders, setOrders] = useState<AdminOrder[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [pagination, setPagination] = useState<UseAdminOrdersReturn['pagination']>(null);
+  const [pagination, setPagination] = useState<GetOrdersResponse['pagination'] | null>(null);
   const [stats, setStats] = useState<OrderStatsResponse | null>(null);
-  const [updatingStatus, setUpdatingStatus] = useState(false);
-  const [updatingTracking, setUpdatingTracking] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [statsError, setStatsError] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const orderRequest = useRef(0);
+  const statsRequest = useRef(0);
+  const mutationInFlight = useRef(false);
 
-  const fetchOrders = useCallback(async (filters?: {
-    status?: OrderStatus;
-    userId?: string;
-    fromDate?: string;
-    toDate?: string;
-    limit?: number;
-    offset?: number;
-  }) => {
-    if (!functions) return;
-
+  const fetchOrders = useCallback(async (query: AdminOrderQuery) => {
+    const request = ++orderRequest.current;
     setLoading(true);
-    setError(null);
-
+    setLoadError(false);
+    setPagination(null);
+    setOrders([]);
     try {
-      const listAllOrdersFn = httpsCallable<typeof filters, GetOrdersResponse & { orders: AdminOrder[] }>(
-        functions,
-        'listAllOrders'
-      );
-
-      const result = await listAllOrdersFn(filters);
-      setOrders(result.data.orders);
-      setPagination(result.data.pagination);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to fetch orders';
-      setError(message);
+      if (!functions) throw new Error('unavailable');
+      const list = httpsCallable<AdminOrderQuery, GetOrdersResponse & { orders: AdminOrder[] }>(functions, 'listAllOrders');
+      const { data } = await list(query);
+      if (request !== orderRequest.current) return;
+      if (!data.success) throw new Error('listAllOrders');
+      setOrders(data.orders);
+      setPagination(data.pagination);
+    } catch {
+      if (request === orderRequest.current) setLoadError(true);
     } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  const fetchOrdersByStatus = useCallback(async (
-    status: OrderStatus,
-    limit = 20
-  ): Promise<AdminOrder[]> => {
-    if (!functions) return [];
-
-    try {
-      const getOrdersByStatusFn = httpsCallable<
-        { status: OrderStatus; limit: number },
-        { success: boolean; orders: AdminOrder[]; total: number }
-      >(functions, 'getOrdersByStatus');
-
-      const result = await getOrdersByStatusFn({ status, limit });
-      return result.data.orders;
-    } catch (err) {
-      console.error('fetchOrdersByStatus error:', err);
-      return [];
+      if (request === orderRequest.current) setLoading(false);
     }
   }, []);
 
   const fetchStats = useCallback(async () => {
-    if (!functions) return;
-
+    const request = ++statsRequest.current;
+    setStatsError(false);
     try {
-      const getOrderStatsFn = httpsCallable<void, OrderStatsResponse>(
-        functions,
-        'getOrderStats'
-      );
-
-      const result = await getOrderStatsFn();
-      setStats(result.data);
-    } catch (err) {
-      console.error('fetchStats error:', err);
+      if (!functions) throw new Error('unavailable');
+      const getStats = httpsCallable<void, OrderStatsResponse>(functions, 'getOrderStats');
+      const { data } = await getStats();
+      if (request !== statsRequest.current) return;
+      if (!data.success) throw new Error('getOrderStats');
+      setStats(data);
+    } catch {
+      if (request !== statsRequest.current) return;
+      setStats(null);
+      setStatsError(true);
     }
   }, []);
 
-  const updateOrderStatus = useCallback(async (
-    request: UpdateOrderStatusRequest
-  ): Promise<UpdateOrderStatusResponse | null> => {
-    if (!functions) return null;
-
-    setUpdatingStatus(true);
-    setError(null);
-
-    try {
-      const updateOrderStatusFn = httpsCallable<
-        UpdateOrderStatusRequest,
-        UpdateOrderStatusResponse
-      >(functions, 'updateOrderStatus');
-
-      const result = await updateOrderStatusFn(request);
-      // Refresh orders
-      await fetchOrders();
-      return result.data;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to update order status';
-      setError(message);
-      return null;
-    } finally {
-      setUpdatingStatus(false);
-    }
-  }, [fetchOrders]);
-
-  const updateTracking = useCallback(async (
-    orderId: string,
-    tracking: { carrier: string; trackingNumber: string; trackingUrl?: string }
+  const updateOrder = useCallback(async (
+    request: OrderChange
   ): Promise<boolean> => {
-    if (!functions) return false;
-
-    setUpdatingTracking(true);
-    setError(null);
-
+    if (!functions || mutationInFlight.current) return false;
+    mutationInFlight.current = true;
+    setUpdating(true);
     try {
-      const updateTrackingFn = httpsCallable<
-        { orderId: string } & typeof tracking,
-        { success: boolean }
-      >(functions, 'updateTrackingInfo');
-
-      await updateTrackingFn({ orderId, ...tracking });
-      await fetchOrders();
-      return true;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to update tracking';
-      setError(message);
+      if ('newStatus' in request) {
+        const update = httpsCallable<UpdateOrderStatusRequest, UpdateOrderStatusResponse>(functions, 'updateOrderStatus');
+        return (await update(request)).data.success;
+      }
+      const update = httpsCallable<typeof request, { success: boolean }>(functions, 'updateTrackingInfo');
+      return (await update(request)).data.success;
+    } catch {
       return false;
     } finally {
-      setUpdatingTracking(false);
+      mutationInFlight.current = false;
+      setUpdating(false);
     }
-  }, [fetchOrders]);
+  }, []);
 
-  return {
-    orders,
-    loading,
-    error,
-    pagination,
-    stats,
-    fetchOrders,
-    fetchOrdersByStatus,
-    fetchStats,
-    updateOrderStatus,
-    updateTracking,
-    updatingStatus,
-    updatingTracking,
-  };
+  return { orders, pagination, loading, loadError, stats, statsError, fetchOrders, fetchStats, updateOrder, updating };
 }

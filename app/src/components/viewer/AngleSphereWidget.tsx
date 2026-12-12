@@ -271,12 +271,16 @@ export function AngleSphereWidget({
     []
   );
 
-  const handlePointerLeave = useCallback(() => {
-    setIsHovering(false);
-    if (!isDragging) {
-      setIsDragging(false);
-    }
-  }, [isDragging]);
+  function handleKeyDown(event: React.KeyboardEvent<HTMLCanvasElement>) {
+    if (disabled) return;
+    const dx = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    const dy = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+    if (!dx && !dy) return;
+
+    event.preventDefault();
+    const { x, y } = positionToCanvas(position);
+    onPositionChange(canvasToPosition(x + dx * 4, y + dy * 4));
+  }
 
   return (
     <div className="relative">
@@ -287,9 +291,14 @@ export function AngleSphereWidget({
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onPointerLeave={handlePointerLeave}
+        onPointerLeave={() => setIsHovering(false)}
+        onLostPointerCapture={() => setIsDragging(false)}
+        tabIndex={disabled ? -1 : 0}
+        aria-label={t('dragToAdjust')}
+        aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight"
+        onKeyDown={handleKeyDown}
         className={`
-          rounded-full touch-none
+          rounded-full touch-none focus-visible:outline-2 focus-visible:outline-amber-400
           ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-grab'}
           ${isDragging ? 'cursor-grabbing' : ''}
         `}

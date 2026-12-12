@@ -1,6 +1,6 @@
 ---
 title: Dream Forge API Documentation
-canonical: https://dreamforge.app/docs/api/
+canonical: https://dreamforge-66998.web.app/docs/api/
 ---
 
 # Dream Forge API Documentation
@@ -9,11 +9,11 @@ Dream Forge is a photo-to-3D web application. The public API catalog describes m
 
 ## Discovery
 
-- API catalog: <https://dreamforge.app/.well-known/api-catalog>
-- OpenAPI description: <https://dreamforge.app/.well-known/openapi.json>
-- OAuth protected resource metadata: <https://dreamforge.app/.well-known/oauth-protected-resource>
-- Agent skills index: <https://dreamforge.app/.well-known/agent-skills/index.json>
-- MCP server card: <https://dreamforge.app/.well-known/mcp/server-card.json>
+- API catalog: <https://dreamforge-66998.web.app/.well-known/api-catalog>
+- OpenAPI description: <https://dreamforge-66998.web.app/.well-known/openapi.json>
+- OAuth protected resource metadata: <https://dreamforge-66998.web.app/.well-known/oauth-protected-resource>
+- Agent skills index: <https://dreamforge-66998.web.app/.well-known/agent-skills/index.json>
+- MCP server card: <https://dreamforge-66998.web.app/.well-known/mcp/server-card.json>
 
 ## Authentication
 

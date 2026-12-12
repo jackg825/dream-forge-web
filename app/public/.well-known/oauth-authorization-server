@@ -5,5 +5,5 @@
   "grant_types_supported": [],
   "scopes_supported": [],
   "token_endpoint_auth_methods_supported": ["none"],
-  "service_documentation": "https://dreamforge.app/docs/api/"
+  "service_documentation": "https://dreamforge-66998.web.app/docs/api/"
 }
