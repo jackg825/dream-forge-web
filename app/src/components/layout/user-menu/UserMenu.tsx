@@ -52,7 +52,7 @@ export function UserMenu({ user, showAdminLink = false, onSignOut }: UserMenuPro
           <Avatar className="h-8 w-8">
             <AvatarImage
               src={user.photoURL || undefined}
-              alt={user.displayName || 'User'}
+              alt={user.displayName || t('common.user')}
             />
             <AvatarFallback className="text-xs">
               {getInitials(user.displayName)}
@@ -63,10 +63,10 @@ export function UserMenu({ user, showAdminLink = false, onSignOut }: UserMenuPro
       <DropdownMenuContent className="w-56" align="end" forceMount>
         <DropdownMenuLabel className="font-normal">
           <div className="flex flex-col space-y-1">
-            <p className="text-sm font-medium leading-none">
+            <p className="truncate text-sm font-medium">
               {user.displayName || t('common.user')}
             </p>
-            <p className="text-xs leading-none text-muted-foreground">
+            <p className="truncate text-xs text-muted-foreground">
               {user.email}
             </p>
           </div>

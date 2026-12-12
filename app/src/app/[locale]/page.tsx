@@ -1,37 +1,23 @@
-'use client';
+import { setRequestLocale } from 'next-intl/server';
+import { UserHeader } from '@/components/layout/headers';
+import { HeroSection } from '@/components/landing/HeroSection';
+import { HowItWorksSection } from '@/components/landing/HowItWorksSection';
+import { ShowcaseSection } from '@/components/landing/ShowcaseSection';
+import { Footer } from '@/components/landing/Footer';
 
-import { Header } from '@/components/layout/Header';
-import {
-  HeroSection,
-  ShowcaseSection,
-  HowItWorksSection,
-  FeaturesSection,
-  CreatorHubSection,
-  UseCasesSection,
-  PricingSection,
-  PrintServiceSection,
-  FinalCTASection,
-  Footer,
-} from '@/components/landing';
+export default async function HomePage({ params }: { params: Promise<{ locale: string }> }) {
+  const { locale } = await params;
+  setRequestLocale(locale);
 
-export default function HomePage() {
   return (
-    <div className="min-h-screen bg-background">
-      <Header />
-
+    <>
+      <UserHeader />
       <main>
         <HeroSection />
-        <ShowcaseSection />
         <HowItWorksSection />
-        <FeaturesSection />
-        <CreatorHubSection />
-        <UseCasesSection />
-        <PricingSection />
-        <PrintServiceSection />
-        <FinalCTASection />
+        <ShowcaseSection />
       </main>
-
       <Footer />
-    </div>
+    </>
   );
 }

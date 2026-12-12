@@ -1,3 +1,2 @@
-export * from './BaseHeader';
-export * from './UserHeader';
-export * from './AdminHeader';
+export { BaseHeader as UserHeader } from './BaseHeader';
+export { AdminHeader } from './AdminHeader';

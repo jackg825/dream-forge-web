@@ -1,5 +1,5 @@
 import { NextIntlClientProvider } from 'next-intl';
-import { getMessages, setRequestLocale } from 'next-intl/server';
+import { getMessages, getTranslations, setRequestLocale } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { ThemeProvider } from '@/components/theme/ThemeProvider';
 import { locales, type Locale, localeHtmlLang } from '@/i18n/config';
@@ -7,6 +7,12 @@ import { locales, type Locale, localeHtmlLang } from '@/i18n/config';
 interface LocaleLayoutProps {
   children: React.ReactNode;
   params: Promise<{ locale: string }>;
+}
+
+export async function generateMetadata({ params }: LocaleLayoutProps) {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: 'site' });
+  return { title: t('title'), description: t('description') };
 }
 
 export function generateStaticParams() {

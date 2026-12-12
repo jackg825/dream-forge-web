@@ -1,0 +1,56 @@
+{
+  "title": "DreamForge — Photo to figurine studio",
+  "description": "Start with a photo and prepare four views of your figurine for 3D modeling. Open the example without an account.",
+  "studio": "Studio",
+  "preview": "3D Preview",
+  "orders": "Orders",
+  "printSetup": "Print settings",
+  "hero": {
+    "line": "Your photo,",
+    "lead": "as a ",
+    "subject": "figurine.",
+    "body": "Design a figurine with Codex. Check it from four angles before moving on to 3D modeling.",
+    "start": "Choose a photo",
+    "example": "Try the example",
+    "original": "Original photo",
+    "originalAlt": "Champ, a golden retriever wearing a red pack on a woodland trail",
+    "angle": "View Champ from another angle",
+    "alt": "Champ figurine with a red pack, {view} view",
+    "front": "Front",
+    "left": "Left",
+    "back": "Back",
+    "right": "Right"
+  },
+  "guide": {
+    "title": "How it works",
+    "photo": {
+      "title": "Pick a photo",
+      "body": "Choose one clear, full-length shot. You can start without signing in."
+    },
+    "design": {
+      "title": "Shape the look",
+      "body": "Use the studio’s instructions with your Codex subscription to create a reference image and four views."
+    },
+    "check": {
+      "title": "Check all four sides",
+      "body": "Import the views together. The studio separates them so you can compare details before 3D modeling."
+    }
+  },
+  "next": {
+    "title": "Before you start",
+    "pricing": "When do I need credits?",
+    "pricingDetails": "Choosing a photo and checking views on this device use no DreamForge credits. Generating images in Codex uses your own subscription. Cloud image generation and 3D modeling are separate, credit-based steps.",
+    "model": "Do I get a 3D file?",
+    "modelDetails": "The studio prepares four images. Creating a 3D file is a separate step. If you already have a model, open it directly in the preview tool.",
+    "open": "Preview a 3D file",
+    "print": "Can I order a print?",
+    "printDetails": "Full-color printing and ordering are planned. Checkout is currently unavailable.",
+    "before": "Photo",
+    "after": "Render",
+    "beforeAlt": "Photo of a black and gold race car",
+    "afterAlt": "Illustrative render of the race car on a grid",
+    "compareLabel": "Compare the race car photo and render",
+    "compareValue": "Showing {value}% of the render"
+  },
+  "credits": "Image credits"
+}
