@@ -14,7 +14,7 @@ export function HeroSection() {
           {t('line')}<br />
           {t('lead')}<span className="text-[#cf481d] dark:text-[#ff9667]">{t('subject')}</span>
         </h1>
-        <p className="mx-auto mt-5 max-w-[25rem] text-base leading-relaxed text-pretty text-muted-foreground md:mx-0 md:pr-3 lg:mt-6 lg:text-xl">
+        <p className="mx-auto mt-5 max-w-[25rem] text-base leading-relaxed text-balance text-muted-foreground md:mx-0 md:pr-3 lg:mt-6 lg:text-xl">
           {t('body')}
         </p>
         <div className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 md:justify-start lg:mt-9 lg:gap-x-7">

@@ -13,21 +13,23 @@ export function FigurinePreview() {
 
   return (
     <div className="mx-auto w-full max-w-[35rem] md:mr-0">
-      <div className="relative isolate aspect-[5/4] rounded-[32px] dark:bg-[#faf8f4]">
+      <div className="relative isolate aspect-[5/4] rounded-[32px] bg-[#faf8f4]">
         <Image
           src={`/studio/pip-${view}.webp`}
           alt={t('alt', { view: t(view) })}
           width={627}
           height={627}
-          preload
-          className="absolute right-0 bottom-0 w-[75%] mix-blend-multiply"
+          loading="eager"
+          fetchPriority="high"
+          className="absolute right-0 bottom-0 w-[75%] rounded-br-[32px] contrast-[1.035] mix-blend-multiply"
           draggable={false}
         />
         <Dialog>
-          <DialogTrigger className="absolute top-[3%] left-[3%] w-[27%] -rotate-[8deg] cursor-zoom-in rounded-[4px] bg-white p-[1.1%] text-[#39332d] shadow-[0_2px_4px_#4d2d1412,0_10px_28px_#4d2d141c] transition-transform duration-300 hover:-rotate-[4deg] hover:scale-105">
+          <DialogTrigger className="absolute top-[3%] left-[1%] w-[24%] -rotate-[8deg] cursor-zoom-in rounded-[4px] bg-white p-[1.1%] text-[#39332d] shadow-[0_2px_4px_#4d2d1412,0_10px_28px_#4d2d141c] transition-transform duration-300 hover:-rotate-[4deg] hover:scale-105">
             <Image
               src="/studio/pip-source.webp"
               alt={t('originalAlt')}
+              loading="eager"
               width={1400}
               height={932}
               className="aspect-[5/4] w-full rounded-xs object-cover"
