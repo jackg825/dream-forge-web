@@ -8,7 +8,7 @@ import { functions } from '@/lib/firebase';
 import { usePrintConfig } from '@/hooks/useOrders';
 import { formatOrderAmount } from '@/lib/order-amount';
 import { ConfirmChange } from '@/components/admin/orders/ConfirmChange';
-import { priceInCents, samePricing } from '@/components/admin/orders/workflow';
+import { priceEdit, pricingUpdates, samePricing } from '@/components/admin/orders/workflow';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { PrintConfigResponse } from '@/types/order';
@@ -35,17 +35,16 @@ export default function PrintSettingsPage() {
     cells: sizes.map((size) => {
       const key = `${material.id}/${size.id}`;
       const current = pricing[material.id]?.[size.id];
-      const input = edits[key] ?? (Number.isInteger(current) ? (current / 100).toFixed(2) : '');
       return {
-        key, current, input,
-        price: priceInCents(input),
+        key, current,
+        ...priceEdit(current, edits[key]),
         material: material.id,
         size: size.id,
         name: zh ? size.displayNameZh : size.displayName,
       };
     }),
   }));
-  const changes = rows.flatMap((row) => row.cells.filter((cell) => cell.price !== cell.current));
+  const changes = rows.flatMap((row) => row.cells.filter((cell) => cell.changed));
   const invalid = changes.some(({ price }) => price === null);
 
   async function save() {
@@ -53,9 +52,8 @@ export default function PrintSettingsPage() {
     inFlight.current = true;
     setSaving(true);
     setResult(null);
+    let submitted = false;
     try {
-      // The callable replaces the whole matrix. Check for another admin's edits
-      // and preserve hidden materials and sizes that were not on this form.
       const getConfig = httpsCallable<void, PrintConfigResponse>(functions, 'getPrintConfig');
       const { data: latest } = await getConfig();
       if (!latest.success) throw new Error('getPrintConfig');
@@ -63,18 +61,20 @@ export default function PrintSettingsPage() {
         setResult('conflict');
         return;
       }
-      const matrix = structuredClone(latest.pricing);
-      for (const { price, material, size } of changes) {
-        if (price === null) return;
-        matrix[material][size] = price;
+      const updates = pricingUpdates(latest.pricing, changes);
+      const update = httpsCallable<typeof updates[number], { success: boolean }>(functions, 'updatePricing');
+      for (const payload of updates) {
+        submitted = true;
+        const { data } = await update(payload);
+        if (!data.success) throw new Error('updatePricing');
       }
-      const update = httpsCallable<{ pricing: typeof matrix }, { success: boolean }>(functions, 'updatePricing');
-      const { data } = await update({ pricing: matrix });
-      if (!data.success) throw new Error('updatePricing');
 
       setEdits({});
       setResult(await refresh() ? 'success' : 'reloadError');
     } catch {
+      // A single-cell update may already have succeeded. Reconcile the
+      // remaining draft against the server before offering another save.
+      if (submitted) await refresh();
       setResult('error');
     } finally {
       setReviewing(false);
@@ -113,7 +113,7 @@ export default function PrintSettingsPage() {
                 <div key={row.id} role="group" aria-labelledby={row.id} className="grid min-w-0 gap-3 py-5 lg:grid-cols-4 lg:items-center">
                   <h3 id={row.id} className="font-semibold lg:mt-6">{row.name}</h3>
                   <div className="grid min-w-0 gap-3 sm:grid-cols-3 lg:col-span-3">
-                    {row.cells.map(({ key, name, input, price }) => (
+                    {row.cells.map(({ key, name, input, changed, price }) => (
                       <label key={key} className="grid min-w-0 grid-cols-2 items-center gap-2 text-sm text-muted-foreground sm:block">
                         {name}
                         <Input
@@ -121,8 +121,8 @@ export default function PrintSettingsPage() {
                           disabled={saving}
                           inputMode="decimal"
                           value={input}
-                          aria-invalid={price === null}
-                          aria-describedby={price === null ? 'invalid-price' : undefined}
+                          aria-invalid={changed && price === null}
+                          aria-describedby={changed && price === null ? 'invalid-price' : undefined}
                           onChange={(event) => {
                             const value = event.currentTarget.value;
                             setResult(null);

@@ -4,6 +4,8 @@ import {
   isTrackingUrl,
   nextStatuses,
   priceInCents,
+  priceEdit,
+  pricingUpdates,
   samePricing,
 } from '../src/components/admin/orders/workflow.ts';
 import { DEFAULT_PRICING, ORDER_STATUS_TRANSITIONS } from '../../functions/src/domain/order/types.ts';
@@ -37,4 +39,35 @@ test('a price changed by another admin blocks replacement, even for hidden mater
   assert.equal(samePricing(DEFAULT_PRICING, refreshed), false);
   delete refreshed.resin;
   assert.equal(samePricing(DEFAULT_PRICING, refreshed), false);
+});
+
+test('missing prices do not block unrelated edits and clearing a configured price is invalid', () => {
+  assert.equal(priceEdit(undefined).changed, false);
+  assert.equal(priceEdit(undefined, '').changed, false);
+  assert.equal(priceEdit(undefined, '0').changed, true);
+  assert.deepEqual(priceEdit(199, ''), { input: '', price: null, changed: true });
+  assert.equal(priceEdit(199, '1.99').changed, false);
+});
+
+test('pricing conflicts include newly added rows and newly configured sizes', () => {
+  const sparse = structuredClone(DEFAULT_PRICING);
+  delete sparse.resin;
+  assert.equal(samePricing(sparse, DEFAULT_PRICING), false);
+  sparse.resin = { ...DEFAULT_PRICING.resin };
+  delete sparse.resin['5x5x5'];
+  assert.equal(samePricing(sparse, DEFAULT_PRICING), false);
+  assert.equal(samePricing(sparse, structuredClone(sparse)), true);
+});
+
+test('sparse updates create absent rows without filling other gaps, complete matrices save together', () => {
+  const sparse = structuredClone(DEFAULT_PRICING);
+  delete sparse.resin;
+  const first = { material: 'resin', size: '5x5x5', price: 1899 };
+  const second = { material: 'pla-single', size: '10x10x10', price: 0 };
+  assert.deepEqual(pricingUpdates(sparse, [first, second]), [first, second]);
+  assert.equal(sparse.resin, undefined);
+  const changes = Object.keys(DEFAULT_PRICING.resin).map((size) => ({ ...first, size }));
+  const [{ pricing }] = pricingUpdates(sparse, changes);
+  assert.equal(pricing.resin['5x5x5'], 1899);
+  assert.deepEqual(pricing['pla-multi'], DEFAULT_PRICING['pla-multi']);
 });
