@@ -408,7 +408,113 @@ test('an admin preview cannot overwrite a previously confirmed image until appro
   assert.notEqual(harness.uploads[0], harness.uploads[1]);
   assert.equal(pipeline.meshImages.front.storagePath, harness.uploads[0]);
   assert.equal(pipeline.adminPreview.meshImages.front.storagePath, harness.uploads[1]);
+  const stale = { ...request, targetField: 'meshImages', expectedStoragePath: harness.uploads[0] };
+  await assert.rejects(admin.adminConfirmPreview(stale, context), { code: 'aborted' });
+  await assert.rejects(admin.adminRejectPreview(stale, context), { code: 'aborted' });
+  assert.equal(harness.docs.get('pipelines/p1').adminPreview.meshImages.front.storagePath, harness.uploads[1]);
   assert.equal(harness.docs.get('users/u1').credits, 100);
+});
+
+test('overlapping admin requests reserve only one provider call and release the claim on failure', async () => {
+  let reject;
+  const waiting = new Promise((_resolve, fail) => { reject = fail; });
+  const harness = pipelineHarness(pipelineFixture(), async () => waiting);
+  const api = harness.load('handlers/admin.ts');
+  harness.docs.get('users/u1').role = 'admin';
+  const request = { pipelineId: 'p1', viewType: 'mesh', angle: 'left' };
+  const first = api.adminRegeneratePipelineImage(request, context);
+  while (!harness.calls.length) await new Promise((resolve) => setImmediate(resolve));
+  await assert.rejects(api.adminRegeneratePipelineImage(request, context), { code: 'failed-precondition' });
+  await assert.rejects(api.adminStartPipelineMesh({ pipelineId: 'p1', provider: 'meshy' }, context), { code: 'failed-precondition' });
+  await assert.rejects(harness.api.regeneratePipelineImage(request, context), { code: 'failed-precondition' });
+  reject(new Error('Provider unavailable'));
+  await assert.rejects(first, { code: 'internal' });
+  assert.equal(harness.calls.length, 1);
+  assert.equal(harness.docs.get('pipelines/p1').adminPreviewClaim, undefined);
+});
+
+test('admin mesh previews use unique paths, require a GLB and poll only active tasks', async () => {
+  let polls = 0;
+  const provider = {
+    checkStatus: async () => { polls++; return { status: 'completed' }; },
+    getDownloadUrls: async () => ({ files: polls <= 2 ? [{ name: 'model.glb', url: 'test' }] : [] }),
+    downloadModel: async () => Buffer.from('model'),
+  };
+  const harness = pipelineHarness(pipelineFixture(), undefined, {
+    '../providers/factory': { ProviderFactory: { getProvider: () => provider } },
+    '../storage': { uploadBuffer: async (_buf, path) => path, getSignedUrlForReference: async (path) => path },
+  });
+  const api = harness.load('handlers/admin.ts');
+  harness.docs.get('users/u1').role = 'admin';
+  const request = { pipelineId: 'p1', targetField: 'mesh' };
+  for (const taskId of ['first', 'second', 'missing-glb']) {
+    harness.docs.get('pipelines/p1').adminPreview = { taskId, provider: 'meshy', taskStatus: 'pending' };
+    const result = await api.adminCheckPreviewStatus(request, context);
+    assert.equal(result.status, taskId === 'missing-glb' ? 'failed' : 'completed');
+    await api.adminCheckPreviewStatus(request, context);
+    if (taskId === 'first') await api.adminConfirmPreview(request, context);
+    if (taskId === 'second') assert.notEqual(harness.docs.get('pipelines/p1').meshUrl, result.meshUrl);
+  }
+  assert.equal(polls, 3);
+});
+
+for (const operation of ['addCredits', 'deductCredits']) {
+  test(`${operation} rejects unsafe or nonpositive amounts and protects balances`, async () => {
+    const harness = pipelineHarness(pipelineFixture());
+    const api = harness.load('handlers/admin.ts');
+    const adjust = (amount) => api[operation]({ targetUserId: 'u1', amount, reason: 'test' }, context);
+    await assert.rejects(adjust(1), { code: 'permission-denied' });
+    harness.docs.get('users/u1').role = 'admin';
+    for (const amount of [undefined, null, 0, -1, 0.25, '10', Infinity, NaN, 2 ** 53]) {
+      await assert.rejects(adjust(amount), { code: 'invalid-argument' });
+    }
+    await assert.rejects(adjust(Number.MAX_SAFE_INTEGER), { code: 'failed-precondition' });
+    assert.equal(harness.docs.get('users/u1').credits, 100);
+    assert.equal([...harness.docs.keys()].filter((key) => key.startsWith('transactions/')).length, 0);
+  });
+}
+
+test('concurrent credit changes return committed balances and prevent overdrafts', async () => {
+  const harness = pipelineHarness(pipelineFixture());
+  const api = harness.load('handlers/admin.ts');
+  harness.docs.get('users/u1').role = 'admin';
+  const add = () => api.addCredits({ targetUserId: 'u1', amount: 5 }, context);
+  const deduct = () => api.deductCredits({ targetUserId: 'u1', amount: 60, reason: ' fix ' }, context);
+  const adds = await Promise.all([add(), add()]);
+  assert.deepEqual(adds.map((result) => result.newBalance).sort(), [105, 110]);
+  const outcomes = await Promise.allSettled([deduct(), deduct()]);
+  const success = outcomes.filter((result) => result.status === 'fulfilled');
+  assert.equal(success.length, 1);
+  assert.equal(success[0].value.previousBalance, 110);
+  assert.equal(success[0].value.newBalance, 50);
+  assert.equal(harness.docs.get('users/u1').credits, 50);
+  const receipts = [...harness.docs].filter(([id]) => id.startsWith('transactions/')).map(([, data]) => data);
+  assert.deepEqual(receipts.map((row) => row.amount), [5, 5, -60]);
+  assert.equal(receipts.at(-1).reason, 'fix');
+});
+
+test('HiTem3D and Tripo keep their own multiview input order and model settings', async () => {
+  const requests = [];
+  const load = sourceLoader({
+    './auth': { HitemAuthManager: class { async getAccessToken() { return 'mock-token'; } } },
+    axios: { post: async (url, body) => {
+      requests.push(body);
+      return { data: { code: url.endsWith('submit-task') ? 200 : 0, data: { task_id: 'mock' } } };
+    } },
+  });
+  const { Hitem3DProvider } = load('providers/hitem3d/client.ts');
+  const { TripoProvider } = load('providers/tripo/client.ts');
+  const views = ['front_view', 'back_view', 'left_view', 'right_view'];
+  const options = { format: 'glb', quality: 'standard', providerOptions: { hitem3d: { resolution: 512 } } };
+  await new Hitem3DProvider('mock', 'mock').generateFromMultipleImages(views.map((v) => Buffer.from(v)), options);
+  await new TripoProvider('mock').generateFromUrls(views, options);
+  const multipart = requests[0].getBuffer().toString();
+  assert.deepEqual(multipart.match(/\w+_view/g), views);
+  assert.match(multipart, /hitem3dv1\.5/);
+  assert.match(multipart, /name="multi_images_bit"\s+1111/);
+  assert.match(multipart, /name="resolution"\s+512/);
+  assert.equal(requests[1].model_version, 'v3.0-20250812');
+  assert.deepEqual(Array.from(requests[1].files, ({ url }) => url), ['front_view', 'left_view', 'back_view', 'right_view']);
 });
 
 test('Meshy v1 multi-image requests use Meshy 6 Lite and preserve mesh-only and precision settings', async () => {

@@ -84,7 +84,8 @@ const PIPELINE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const FINALIZATION_LEASE_MS = 3 * 60 * 1000;
 const REGENERATION_LEASE_MS = 3 * 60 * 1000;
 function assertNoActiveRegeneration(pipeline) {
-    if (pipeline.regenerationClaim && pipeline.regenerationClaim.expiresAt.toMillis() > Date.now()) {
+    if ((pipeline.regenerationClaim && pipeline.regenerationClaim.expiresAt.toMillis() > Date.now()) ||
+        (pipeline.adminPreviewClaim && pipeline.adminPreviewClaim.expiresAt.toMillis() > Date.now())) {
         throw new functions.https.HttpsError('failed-precondition', 'Wait for the current view correction to finish');
     }
 }

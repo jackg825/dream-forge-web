@@ -493,6 +493,7 @@ export interface PipelineDocument {
 
   // Admin regeneration preview (temporary storage before confirmation)
   adminPreview?: AdminPreview;
+  adminPreviewClaim?: { token: string; expiresAt: FirebaseFirestore.Timestamp };
 
   // Admin action audit trail
   adminActions?: AdminAction[];

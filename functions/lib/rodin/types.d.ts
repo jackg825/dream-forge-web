@@ -302,6 +302,10 @@ export interface PipelineDocument {
     updatedAt: FirebaseFirestore.Timestamp;
     completedAt?: FirebaseFirestore.Timestamp;
     adminPreview?: AdminPreview;
+    adminPreviewClaim?: {
+        token: string;
+        expiresAt: FirebaseFirestore.Timestamp;
+    };
     adminActions?: AdminAction[];
 }
 /**
