@@ -161,7 +161,7 @@ function firestoreFixture(pipeline) {
   const db = {
     collection: (collection) => ({ doc: (id = `attempt${++nextId}`) => ({
       id, path: `${collection}/${id}`,
-      get: async () => ({ exists: docs.has(`${collection}/${id}`), data: () => copy(docs.get(`${collection}/${id}`)) }),
+      async get() { return { ref: this, exists: docs.has(`${collection}/${id}`), data: () => copy(docs.get(`${collection}/${id}`)) }; },
       update: async (changes) => update(`${collection}/${id}`, changes),
       set: async (value) => docs.set(`${collection}/${id}`, copy(value)),
     }) }),
@@ -190,7 +190,7 @@ function firestoreFixture(pipeline) {
 
 function pipelineFixture(overrides = {}) {
   const meshImages = Object.fromEntries(['front', 'back', 'left', 'right'].map((angle) => [angle, { url: `old-${angle}`, storagePath: `original/${angle}.png`, colorPalette: palette }]));
-  return { userId: 'u1', status: 'images-ready', settings: { selectedStyle: 'none', geminiModel: 'gemini-3-pro-image-preview', colorCount: 3 }, inputImages: [{ url: 'original' }], imageAnalysis: { detectedViewAngle: 'front', colorPalette: palette }, meshImages, styledReferenceAngle: 'front', regenerationsUsed: 0, ...overrides };
+  return { userId: 'u1', status: 'images-ready', creditsCharged: { views: 5, mesh: 0, texture: 0 }, settings: { selectedStyle: 'none', geminiModel: 'gemini-3-pro-image-preview', colorCount: 3 }, inputImages: [{ url: 'original' }], imageAnalysis: { detectedViewAngle: 'front', colorPalette: palette }, meshImages, styledReferenceAngle: 'front', regenerationsUsed: 0, ...overrides };
 }
 const context = { auth: { uid: 'u1', token: { email_verified: true } } };
 function pipelineHarness(pipeline, generateView = async () => ({ imageBase64: 'new', mimeType: 'image/png', colorPalette: palette }), dependencyOverrides = {}) {
@@ -269,6 +269,47 @@ test('draft edits survive two-phase generation with the expected model, charge, 
   assert.equal(new Set(harness.uploads).size, 4);
   assert.equal(harness.docs.get('users/u1').credits, 97);
   await assert.rejects(harness.api.updatePipelineAnalysis(edit, context), { code: 'failed-precondition' });
+});
+
+test('clearing one or two swatches restores a valid default, including stale draft counts', async () => {
+  const harness = pipelineHarness(pipelineFixture({ status: 'draft' }));
+  const edit = (colorPalette) => harness.api.updatePipelineAnalysis({
+    pipelineId: 'p1', imageAnalysis: { detectedViewAngle: 'front', colorPalette },
+  }, context);
+  for (const count of [1, 2]) {
+    await edit(palette.slice(0, count));
+    assert.equal(harness.docs.get('pipelines/p1').settings.colorCount, count);
+    await edit([]);
+    assert.equal(harness.docs.get('pipelines/p1').settings.colorCount, 7);
+  }
+  harness.docs.get('pipelines/p1').settings.colorCount = 1;
+  await edit([]);
+  assert.equal(harness.docs.get('pipelines/p1').settings.colorCount, 7);
+  harness.docs.get('pipelines/p1').settings.colorCount = 9;
+  await edit([]);
+  assert.equal(harness.docs.get('pipelines/p1').settings.colorCount, 9);
+  await harness.api.resetPipelineStep({ pipelineId: 'p1', targetStep: 'images-ready', keepResults: true }, context);
+  await harness.api.regeneratePipelineImage({ pipelineId: 'p1', angle: 'front', viewType: 'mesh' }, context);
+  assert.equal(harness.calls.length, 1);
+});
+
+test('retaining Flash views while changing a draft to Pro cannot unlock Pro corrections', async () => {
+  const harness = pipelineHarness(pipelineFixture({
+    creditsCharged: { views: 3 }, settings: { geminiModel: 'gemini-2.5-flash-image' },
+  }));
+  const reset = (targetStep) => harness.api.resetPipelineStep({ pipelineId: 'p1', targetStep, keepResults: true }, context);
+  await reset('draft');
+  await harness.api.updatePipelineAnalysis({
+    pipelineId: 'p1', imageAnalysis: { colorPalette: palette }, geminiModel: 'gemini-3-pro-image-preview',
+  }, context);
+  await reset('images-ready');
+  const correct = () => harness.api.regeneratePipelineImage({ pipelineId: 'p1', angle: 'front', viewType: 'mesh' }, context);
+  await assert.rejects(correct(), { code: 'failed-precondition' });
+  assert.equal(harness.docs.get('pipelines/p1').regenerationsUsed, 0);
+  assert.equal(harness.calls.length, 0);
+  harness.docs.get('pipelines/p1').settings.geminiModel = 'gemini-2.5-flash-image';
+  await correct();
+  assert.equal(harness.calls.length, 1);
 });
 
 test('reset cannot skip a paid step and incomplete images cannot unlock free corrections', async () => {
@@ -431,6 +472,48 @@ test('overlapping admin requests reserve only one provider call and release the 
   await assert.rejects(first, { code: 'internal' });
   assert.equal(harness.calls.length, 1);
   assert.equal(harness.docs.get('pipelines/p1').adminPreviewClaim, undefined);
+});
+
+test('unchanged processing polls do not write and obsolete model uploads cannot replace a newer task', async () => {
+  let status = 'processing';
+  const removed = [];
+  const provider = {
+    checkStatus: async () => ({ status }),
+    getDownloadUrls: async () => ({ files: [{ name: 'model.glb', url: 'mock' }] }),
+    downloadModel: async () => Buffer.from('model'),
+  };
+  const original = pipelineFixture({ adminPreview: { taskId: 'old', provider: 'meshy', taskStatus: 'processing' } });
+  const harness = pipelineHarness(original, undefined, {
+    '../providers/factory': { ProviderFactory: { getProvider: () => provider } },
+    '../storage': {
+      uploadBuffer: async (_buf, path) => { original.adminPreview.taskId = 'new'; return path; },
+      deleteFile: async (path) => removed.push(path),
+    },
+  });
+  const api = harness.load('handlers/admin.ts');
+  harness.docs.get('users/u1').role = 'admin';
+  const check = () => api.adminCheckPreviewStatus({ pipelineId: 'p1' }, context);
+  await check();
+  assert.equal(harness.docs.get('pipelines/p1'), original);
+  status = 'completed';
+  await assert.rejects(check(), { code: 'aborted' });
+  assert.equal(removed.length, 1);
+  assert.equal(harness.docs.get('pipelines/p1').adminPreview.taskId, 'new');
+  assert.equal(harness.docs.get('pipelines/p1').adminPreview.meshUrl, undefined);
+});
+
+test('review conflicts surface as callable aborted errors for both accept and discard', async () => {
+  const harness = pipelineHarness(pipelineFixture({ adminPreview: { meshImages: { front: { storagePath: 'preview.png' } } } }));
+  harness.docs.get('users/u1').role = 'admin';
+  const collection = harness.db.collection;
+  harness.db.collection = (name) => name !== 'pipelines' ? collection(name) : {
+    doc: (id) => ({ ...collection(name).doc(id), update: async () => { throw { code: 9 }; } }),
+  };
+  const api = harness.load('handlers/admin.ts');
+  const request = { pipelineId: 'p1', targetField: 'meshImages', angle: 'front', expectedStoragePath: 'preview.png' };
+  for (const review of [api.adminConfirmPreview, api.adminRejectPreview]) {
+    await assert.rejects(review(request, context), { code: 'aborted' });
+  }
 });
 
 test('admin mesh previews use unique paths, require a GLB and poll only active tasks', async () => {

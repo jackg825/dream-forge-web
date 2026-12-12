@@ -1045,7 +1045,12 @@ export const regeneratePipelineImage = functions
       requireMeshViews(current);
       const user = await transaction.get(db.collection('users').doc(userId));
       if (!user.exists) throw new functions.https.HttpsError('not-found', 'User not found');
-      validateImageGenerationInput(current, user.data() as UserDocument);
+      const model = validateImageGenerationInput(current, user.data() as UserDocument);
+      // Returning to a draft can change the chosen model while retaining the
+      // old views. The included corrections only cover the tier paid for.
+      if ((current.creditsCharged?.views ?? 0) < GEMINI_MODEL_CREDITS[model]) {
+        throw new functions.https.HttpsError('failed-precondition', 'Generate views with this model before correcting them.');
+      }
       if (current.styledReferenceAngle) assertSupportedReferenceAngle(current.styledReferenceAngle);
       if ((current.regenerationsUsed || 0) >= MAX_REGENERATIONS) {
         throw new functions.https.HttpsError('resource-exhausted', `已達重新生成上限 (${MAX_REGENERATIONS} 次)`);
@@ -1912,7 +1917,6 @@ export const updatePipelineAnalysis = functions
       imageAnalysis: { ...imageAnalysis, colorPalette: colors.colorPalette },
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     };
-    if (colors.colorPalette.length) updateData['settings.colorCount'] = colors.colorCount;
     if (userDescription !== undefined) updateData.userDescription = userDescription || null;
     if (selectedStyle !== undefined) updateData['settings.selectedStyle'] = selectedStyle;
     if (geminiModel !== undefined) {
@@ -1933,7 +1937,11 @@ export const updatePipelineAnalysis = functions
       if (current.status !== 'draft') {
         throw new functions.https.HttpsError('failed-precondition', 'Only draft pipelines can be updated.');
       }
-      transaction.update(pipelineRef, updateData);
+      // Clearing a palette must also clear its derived count. Preserve a
+      // separately chosen count if neither version contains any swatches.
+      const resetCount = colors.colorPalette.length || current.imageAnalysis?.colorPalette?.length ||
+        (current.settings?.colorCount ?? colors.colorCount) < 3;
+      transaction.update(pipelineRef, resetCount ? { ...updateData, 'settings.colorCount': colors.colorCount } : updateData);
       return current;
     });
 

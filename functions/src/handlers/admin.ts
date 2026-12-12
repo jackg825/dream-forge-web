@@ -15,7 +15,7 @@ import { HunyuanProvider } from '../providers/hunyuan/client';
 import { ProviderFactory } from '../providers/factory';
 import { createMultiViewGenerator } from '../gemini/multi-view-generator';
 import { DEFAULT_MODE } from '../gemini/mode-configs';
-import { getSignedUrlForReference, uploadBase64, uploadBuffer } from '../storage';
+import { deleteFile, getSignedUrlForReference, uploadBase64, uploadBuffer } from '../storage';
 import {
   assertUserStorageReference,
   downloadValidatedImageAsBase64,
@@ -1368,9 +1368,17 @@ export const adminCheckPreviewStatus = functions
       };
     }
 
-    // A delayed poll must not revive a discarded preview or replace a newer task.
+    // Compare the task, not the whole document: unrelated edits or a second
+    // poll must not cancel finalization or resurrect a discarded preview.
     const saveStatus = (updates: Record<string, unknown>) =>
-      pipelineRef.update(updates, { lastUpdateTime: pipelineDoc.updateTime });
+      db.runTransaction(async (transaction) => {
+        const current = (await transaction.get(pipelineRef)).data()?.adminPreview;
+        if (current?.taskId !== preview.taskId || current.provider !== preview.provider ||
+            current.taskStatus === 'completed' || current.taskStatus === 'failed') {
+          throw new functions.https.HttpsError('aborted', 'The preview changed. Refresh to see the current result.');
+        }
+        if (current.taskStatus !== updates['adminPreview.taskStatus']) transaction.update(pipelineRef, updates);
+      });
 
     try {
       const providerInstance = ProviderFactory.getProvider(preview.provider);
@@ -1387,13 +1395,19 @@ export const adminCheckPreviewStatus = functions
           const storagePath = `pipelines/${pipeline.userId}/${pipelineId}/preview/${previewId}/model.glb`;
           const meshUrl = await uploadBuffer(modelBuffer, storagePath, 'model/gltf-binary');
 
-          await saveStatus({
-            'adminPreview.meshUrl': meshUrl,
-            'adminPreview.meshStoragePath': storagePath,
-            'adminPreview.meshDownloadFiles': downloadUrls.files,
-            'adminPreview.taskStatus': 'completed',
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-          });
+          try {
+            await saveStatus({
+              'adminPreview.meshUrl': meshUrl,
+              'adminPreview.meshStoragePath': storagePath,
+              'adminPreview.meshDownloadFiles': downloadUrls.files,
+              'adminPreview.taskStatus': 'completed',
+              updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            });
+          } catch (error) {
+            // Only our unique, definitely uncommitted upload is safe to remove.
+            if (error instanceof functions.https.HttpsError && error.code === 'aborted') await deleteFile(storagePath);
+            throw error;
+          }
 
           return {
             success: true,
@@ -1420,11 +1434,12 @@ export const adminCheckPreviewStatus = functions
         };
       }
 
-      // Still processing
-      await saveStatus({
-        'adminPreview.taskStatus': 'processing',
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
+      if (preview.taskStatus !== 'processing') {
+        await saveStatus({
+          'adminPreview.taskStatus': 'processing',
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+      }
 
       return {
         success: true,
@@ -1432,11 +1447,26 @@ export const adminCheckPreviewStatus = functions
         progress: status.progress,
       };
     } catch (error) {
+      if (error instanceof functions.https.HttpsError) throw error;
       const errorMessage = error instanceof Error ? error.message : 'Unknown error';
       functions.logger.error('Admin preview status check failed', { pipelineId, error: errorMessage });
       throw new functions.https.HttpsError('internal', `Status check failed: ${errorMessage}`);
     }
   });
+
+async function writeReviewedPreview(
+  snapshot: FirebaseFirestore.DocumentSnapshot, updates: Record<string, unknown>
+) {
+  try {
+    await snapshot.ref.update(updates, { lastUpdateTime: snapshot.updateTime });
+  } catch (error) {
+    // gRPC FAILED_PRECONDITION: the project changed since the review read.
+    if ((error as { code?: number }).code === 9) {
+      throw new functions.https.HttpsError('aborted', 'The preview changed. Refresh to see the current result.');
+    }
+    throw error;
+  }
+}
 
 interface AdminConfirmPreviewData {
   pipelineId: string;
@@ -1538,7 +1568,7 @@ export const adminConfirmPreview = functions
     updates.adminActions = recordAction({
       adminId, adminEmail, actionType: 'confirm-preview', targetField: confirmedField,
     });
-    await pipelineRef.update(updates, { lastUpdateTime: pipelineDoc.updateTime });
+    await writeReviewedPreview(pipelineDoc, updates);
 
     functions.logger.info('Admin confirmed preview', {
       adminId,
@@ -1619,7 +1649,7 @@ export const adminRejectPreview = functions
     updates.adminActions = recordAction({
       adminId, adminEmail, actionType: 'reject-preview', targetField: rejectedField,
     });
-    await pipelineRef.update(updates, { lastUpdateTime: pipelineDoc.updateTime });
+    await writeReviewedPreview(pipelineDoc, updates);
 
     functions.logger.info('Admin rejected preview', {
       adminId,
