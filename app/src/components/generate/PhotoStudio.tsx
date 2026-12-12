@@ -147,7 +147,7 @@ export function PhotoStudio({ sample, pick }: { sample: boolean; pick: boolean }
             <button type="button" className="group relative block aspect-[1.55] w-full cursor-pointer outline-offset-[-4px] md:aspect-square"
               onClick={() => choose('photo')} onDragOver={event => event.preventDefault()}
               onDrop={event => { event.preventDefault(); void load(event.dataTransfer.files[0], 'photo'); }} disabled={busy}>
-              <FillImage loading="eager" src="/studio/pip-front.webp" alt={labels('alt', { view: labels('front') })}
+              <FillImage loading="eager" src={sampleViews.front} alt={labels('alt', { view: labels('front') })}
                 className="object-contain p-5 motion-safe:transition-transform motion-safe:duration-500 group-hover:scale-105" />
               <span className="absolute right-4 bottom-4 w-1/4 overflow-hidden rounded-2xl border-2 border-white shadow-md aspect-[1.1]">
                 <FillImage src="/studio/pip-source.webp" alt={labels('originalAlt')} className="object-cover" />

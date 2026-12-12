@@ -2,8 +2,8 @@ export const angles = ['front', 'back', 'left', 'right'] as const;
 export type Angle = typeof angles[number];
 export type Views = Record<Angle, string>;
 export const sampleViews: Views = {
-  front: '/studio/pip-front.webp', back: '/studio/pip-back.webp',
-  left: '/studio/pip-left.webp', right: '/studio/pip-right.webp',
+  front: '/studio/pip-front.webp?v=puppy', back: '/studio/pip-back.webp?v=puppy',
+  left: '/studio/pip-left.webp?v=puppy', right: '/studio/pip-right.webp?v=puppy',
 };
 
 export function designPrompt(details: string) {
