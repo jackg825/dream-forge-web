@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogHeader } from '@/components/ui/dialog';
@@ -68,6 +68,7 @@ export function UserDetailModal({ user, offset, onClose }: Props) {
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
   const [review, setReview] = useState(false);
+  const saving = useRef(false);
   const mutation = useMemberChange(user.uid, offset);
   const nextTier = user.tier === 'free' ? 'premium' : 'free';
   const delta = Number(amount) * (mode === 'deduct' ? -1 : 1);
@@ -76,8 +77,10 @@ export function UserDetailModal({ user, offset, onClose }: Props) {
     && projected >= 0 && (mode === 'add' || !!reason.trim()));
 
   function save() {
-    if (!valid || mutation.isPending) return;
+    if (!valid || saving.current || mutation.isPending) return;
+    saving.current = true;
     mutation.mutate(mode === 'plan' ? { tier: nextTier } : { amount: delta, reason: reason.trim() }, {
+      onSettled: () => { saving.current = false; },
       onSuccess: () => {
         setReview(false);
         setAmount('');
@@ -87,7 +90,7 @@ export function UserDetailModal({ user, offset, onClose }: Props) {
   }
 
   return (
-    <Dialog open onOpenChange={open => { if (!open && !mutation.isPending) onClose(); }}>
+    <Dialog open onOpenChange={open => { if (!open && !saving.current && !mutation.isPending) onClose(); }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto p-5 sm:p-7" showCloseButton={!mutation.isPending}>
         <DialogHeader className="min-w-0 pr-6 text-left">
           <DialogTitle className="break-all">{user.displayName || user.email}</DialogTitle>

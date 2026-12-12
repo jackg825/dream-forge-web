@@ -56,8 +56,14 @@ export function useMemberChange(targetUserId: string, offset: number) {
       client.setQueryData<ListUsersResponse>(['users', offset], page => page && ({
         ...page, users: page.users.map(member => member.uid === targetUserId ? { ...member, ...patch } : member),
       }));
-      void client.invalidateQueries({ queryKey: ['stats'] });
-      void client.invalidateQueries({ queryKey: ['transactions', targetUserId] });
+    },
+    onSettled: async () => {
+      // A lost response can still mean the credit mutation committed.
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['users', offset] }),
+        client.invalidateQueries({ queryKey: ['stats'] }),
+        client.invalidateQueries({ queryKey: ['transactions', targetUserId] }),
+      ]);
     },
   });
 }

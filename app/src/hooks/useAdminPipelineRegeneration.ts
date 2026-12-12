@@ -81,7 +81,7 @@ export function useAdminPipelineRegeneration(pipeline: AdminPipeline, refresh: (
         const { data } = await check({ pipelineId: id });
         if (disposed) return;
         if (!data.success) throw new Error('Preview check failed');
-        if (data.status === 'processing') {
+        if (data.status === 'pending' || data.status === 'processing') {
           timer = setTimeout(checkStatus, 5000);
         } else {
           refresh();

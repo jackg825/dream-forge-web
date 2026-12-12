@@ -673,7 +673,8 @@
       "regenerate": "重新生成",
       "remaining": "可再修正 {count} 次",
       "limitReached": "已達上限",
-      "defaultMeshStyle": "7色優化"
+      "defaultMeshStyle": "7色優化",
+      "reviewOnly": "此組圖片不含修正"
     },
     "angles": {
       "front": "正面",

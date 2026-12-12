@@ -347,3 +347,21 @@ test('a completed generate call unlocks controls even without an intermediate ge
   assert.equal(button().props.disabled, false);
   fixture.host.unmount();
 });
+
+test('single-view corrections require recorded credits for the saved model', () => {
+  const fixture = flowFixture();
+  const { hook, overrides } = fixture;
+  hook.pipeline = { ...hook.pipeline, status: 'images-ready' };
+  const canCorrect = () => descendants(fixture.render(),
+    node => node.type === overrides['./ViewComparisonDialog'].ViewComparisonDialog)[0].props.canRegenerate;
+  assert.equal(canCorrect(), false);
+  hook.pipeline.creditsCharged.views = 3;
+  assert.equal(canCorrect(), true);
+  hook.pipeline.settings.geminiModel = 'gemini-3-pro-image-preview';
+  assert.equal(canCorrect(), false);
+  hook.pipeline.creditsCharged.views = 5;
+  assert.equal(canCorrect(), true);
+  hook.pipeline.regenerationsUsed = 4;
+  assert.equal(canCorrect(), false);
+  fixture.host.unmount();
+});

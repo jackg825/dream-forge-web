@@ -539,7 +539,10 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
   // Check if regeneration is allowed (within limit)
   const regenerationsUsed = pipeline?.regenerationsUsed || 0;
   const regenerationsRemaining = MAX_REGENERATIONS - regenerationsUsed;
-  const canRegenerate = regenerationsRemaining > 0;
+  const savedViewModel = pipeline?.settings.geminiModel ?? DEFAULT_GEMINI_MODEL;
+  const savedViewCost = (GEMINI_MODEL_OPTIONS[savedViewModel] ?? GEMINI_MODEL_OPTIONS[DEFAULT_GEMINI_MODEL]).creditCost;
+  const correctionsIncluded = (pipeline?.creditsCharged.views ?? 0) >= savedViewCost;
+  const canRegenerate = regenerationsRemaining > 0 && correctionsIncluded;
 
   // Open regenerate dialog
   const openRegenerateDialog = (viewType: 'mesh' | 'texture', angle: string) => {
@@ -874,7 +877,8 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
             <div className="flex items-center justify-between mb-4">
               <h4 className="text-sm font-medium">{t('images.meshImages')}</h4>
               <Badge variant="outline" className="text-xs">
-                {canRegenerate ? t('images.remaining', { count: regenerationsRemaining }) : t('images.limitReached')}
+                {!correctionsIncluded ? t('images.reviewOnly')
+                  : canRegenerate ? t('images.remaining', { count: regenerationsRemaining }) : t('images.limitReached')}
               </Badge>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -1471,7 +1475,7 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
     ? PROVIDER_OPTIONS[retryProvider].creditCost
     : pipeline?.errorStep === 'generating-texture'
       ? PIPELINE_CREDIT_COSTS.TEXTURE_GENERATION
-      : (GEMINI_MODEL_OPTIONS[pipeline?.settings.geminiModel || DEFAULT_GEMINI_MODEL] ?? GEMINI_MODEL_OPTIONS[DEFAULT_GEMINI_MODEL]).creditCost;
+      : savedViewCost;
   const viewCost = GEMINI_MODEL_OPTIONS[geminiModel].creditCost;
   const confirmProvider = confirm === 'retry' ? retryProvider : selectedProvider;
   const confirmOptions = confirm === 'retry' ? pipeline?.settings.providerOptions : providerOptions;

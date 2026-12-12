@@ -673,7 +673,8 @@
       "regenerate": "Regenerate",
       "remaining": "{count} corrections left",
       "limitReached": "Limit reached",
-      "defaultMeshStyle": "7-color optimized"
+      "defaultMeshStyle": "7-color optimized",
+      "reviewOnly": "Corrections unavailable"
     },
     "angles": {
       "front": "Front",
