@@ -76,7 +76,7 @@ export interface ProviderCapability {
 export const PROVIDER_OPTIONS: Record<ModelProvider, ProviderCapability> = {
   meshy: {
     id: 'meshy',
-    label: 'Meshy 6',
+    label: 'Meshy 6 Lite',
     description: '快速逼真的 3D 模型',
     badge: '推薦',
     badgeVariant: 'default',
@@ -335,7 +335,7 @@ export interface AdminPipeline {
   meshStoragePath?: string | null;
   texturedModelUrl: string | null;
   texturedModelStoragePath?: string | null;
-  creditsCharged: { mesh: number; texture: number };
+  creditsCharged: { views?: number; mesh: number; texture: number };
   settings: PipelineSettings;
   userDescription: string | null;
   error: string | null;
@@ -1016,6 +1016,7 @@ export interface Pipeline {
 
   // Credits
   creditsCharged: {
+    views?: number;
     mesh: number;
     texture: number;
   };

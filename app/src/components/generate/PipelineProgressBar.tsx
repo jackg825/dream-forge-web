@@ -1,8 +1,7 @@
 'use client';
 
-import { CheckCircle, Loader2, Coins, Image, Box, Truck, RotateCcw } from 'lucide-react';
+import { CheckCircle, Loader2, Coins, Image, Box, RotateCcw } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
 import { useTranslations } from 'next-intl';
 import type { ResetTargetStep } from '@/hooks/usePipeline';
 
@@ -11,7 +10,6 @@ import type { ResetTargetStep } from '@/hooks/usePipeline';
 const STEP_CONFIG = [
   { id: 1, labelKey: 'prepareImages', icon: Image, resetTarget: 'images-ready' as ResetTargetStep },
   { id: 2, labelKey: 'generateMesh', icon: Box, resetTarget: 'mesh-ready' as ResetTargetStep },
-  { id: 3, labelKey: 'printDelivery', icon: Truck, comingSoon: true, resetTarget: null },
 ] as const;
 
 interface PipelineProgressBarProps {
@@ -43,7 +41,6 @@ export function PipelineProgressBar({
             const isCompleted = currentStep > step.id;
             const isActive = currentStep === step.id;
             const isPending = currentStep < step.id;
-            const isComingSoon = 'comingSoon' in step && step.comingSoon;
             const StepIcon = step.icon;
             // Step is clickable if completed, not processing, has a reset target, and callback exists
             const isClickable = isCompleted && !isProcessing && step.resetTarget && onStepClick;
@@ -62,15 +59,12 @@ export function PipelineProgressBar({
                   onClick={handleClick}
                   disabled={!isClickable}
                   aria-current={isActive ? 'step' : undefined}
-                  aria-label={isComingSoon
-                    ? `${stepLabel} (${t('pipeline.progressBar.soon')})`
-                    : stepLabel}
+                  aria-label={stepLabel}
                   className={cn(
                     'flex flex-col items-center gap-2 rounded-xl px-1 py-1 text-xs font-medium transition-colors sm:flex-row sm:gap-2.5 sm:px-2',
                     'whitespace-nowrap border-0 bg-transparent',
-                    isComingSoon && 'text-muted-foreground/60',
-                    isCompleted && !isComingSoon && 'text-foreground',
-                    isActive && !isFailed && !isComingSoon && 'text-primary',
+                    isCompleted && 'text-foreground',
+                    isActive && !isFailed && 'text-primary',
                     isActive && isFailed && 'text-destructive',
                     isPending && 'text-muted-foreground',
                     // Clickable styles
@@ -81,11 +75,11 @@ export function PipelineProgressBar({
                 >
                   <span className={cn(
                     'flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
-                    isActive && !isFailed && !isComingSoon ? 'bg-primary text-white' : 'bg-muted text-muted-foreground',
-                    isCompleted && !isComingSoon && 'bg-foreground text-background',
+                    isActive && !isFailed ? 'bg-primary text-white' : 'bg-muted text-muted-foreground',
+                    isCompleted && 'bg-foreground text-background',
                     isActive && isFailed && 'bg-destructive text-white'
                   )}>
-                    {isCompleted && !isComingSoon ? (
+                    {isCompleted ? (
                       isClickable ? <RotateCcw className="h-4 w-4" /> : <CheckCircle className="h-4 w-4" />
                     ) : isActive && isProcessing ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -96,11 +90,6 @@ export function PipelineProgressBar({
                   <span className="max-w-[4.25rem] whitespace-normal text-[11px] leading-tight text-center sm:max-w-none sm:text-sm">
                     {stepLabel}
                   </span>
-                  {isComingSoon && (
-                    <Badge variant="outline" className="ml-1 text-[10px] px-1 py-0 h-4 hidden md:inline-flex">
-                      {t('pipeline.progressBar.soon')}
-                    </Badge>
-                  )}
                 </button>
 
                 {/* Connector */}

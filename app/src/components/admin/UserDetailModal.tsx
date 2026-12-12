@@ -1,368 +1,155 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import { Badge } from '@/components/ui/badge';
+import { useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogHeader } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import {
-  Plus,
-  Minus,
-  Loader2,
-  History,
-  CreditCard,
-  Crown,
-  ArrowUp,
-  ArrowDown,
-} from 'lucide-react';
-import { useTranslations } from 'next-intl';
-import type { AdminUser, AdminTransaction, AdminTransactionType, UserTier } from '@/types';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useMemberChange, useTransactions } from '@/hooks/useAdmin';
+import type { AdminUser, ListUsersResponse } from '@/types';
 
-interface UserDetailModalProps {
-  user: AdminUser | null;
-  open: boolean;
+export function PageControls({ page, move }: { page: ListUsersResponse['pagination']; move: (next: number) => void }) {
+  const t = useTranslations('operations');
+  const { total, limit, offset, hasMore } = page;
+  if (!total) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm text-muted-foreground">
+      <span>{offset + 1}–{Math.min(total, offset + limit)} / {total}</span>
+      {(offset > 0 || hasMore) && (
+        <div className="flex gap-2">
+          <Button variant="outline" disabled={!offset} onClick={() => move(Math.max(0, offset - limit))}>{t('previous')}</Button>
+          <Button variant="outline" disabled={!hasMore || offset + limit > 1000} onClick={() => move(offset + limit)}>{t('next')}</Button>
+        </div>
+      )}
+      {hasMore && offset + limit > 1000 && <p>{t('limit')}</p>}
+    </div>
+  );
+}
+
+function Transactions({ uid }: { uid: string }) {
+  const [offset, setOffset] = useState(0);
+  const t = useTranslations('operations');
+  const locale = useLocale();
+  const result = useTransactions(uid, offset);
+  if (result.isPending) return <Skeleton className="mt-3 h-24" />;
+  if (result.isError) return (
+    <div role="alert" className="flex items-center justify-between gap-2">
+      {t('txError')}<Button variant="outline" onClick={() => void result.refetch()}>{t('retry')}</Button>
+    </div>
+  );
+  const { transactions, pagination } = result.data;
+  return transactions.length ? (
+    <div className="divide-y">
+      {transactions.map(item => (
+        <div key={item.id} className="flex items-start justify-between gap-3 py-3 text-sm">
+          <div className="min-w-0">
+            <p className="break-words">{item.reason || (t.has(item.type) ? t(item.type) : item.type)}</p>
+            <p className="text-muted-foreground">{item.createdAt && new Date(item.createdAt).toLocaleString(locale)}</p>
+          </div>
+          <span className="shrink-0 font-semibold tabular-nums">{item.amount > 0 && '+'}{item.amount}</span>
+        </div>
+      ))}
+      <PageControls page={pagination} move={setOffset} />
+    </div>
+  ) : <p className="py-4 text-sm text-muted-foreground">{t('noTx')}</p>;
+}
+
+interface Props {
+  user: AdminUser;
+  offset: number;
   onClose: () => void;
-  transactions: AdminTransaction[];
-  transactionsLoading: boolean;
-  transactionsPagination: { total: number; hasMore: boolean } | null;
-  onFetchTransactions: (userId: string) => Promise<void>;
-  onAddCredits: (userId: string, amount: number, reason?: string) => Promise<boolean>;
-  onDeductCredits: (userId: string, amount: number, reason: string) => Promise<boolean>;
-  onUpdateTier: (userId: string, tier: UserTier) => Promise<boolean>;
-  addingCredits: boolean;
-  deductingCredits: boolean;
-  updatingTier: boolean;
 }
 
-const TRANSACTION_TYPE_CONFIG: Record<
-  AdminTransactionType,
-  { label: string; color: string }
-> = {
-  consume: { label: '消費', color: 'text-red-600' },
-  purchase: { label: '購買', color: 'text-green-600' },
-  bonus: { label: '獎勵', color: 'text-blue-600' },
-  adjustment: { label: '調整', color: 'text-yellow-600' },
-};
+export function UserDetailModal({ user, offset, onClose }: Props) {
+  const t = useTranslations('operations');
+  const locale = useLocale();
+  const [mode, setMode] = useState<'add' | 'deduct' | 'plan'>('add');
+  const [amount, setAmount] = useState('');
+  const [reason, setReason] = useState('');
+  const [review, setReview] = useState(false);
+  const mutation = useMemberChange(user.uid, offset);
+  const nextTier = user.tier === 'free' ? 'premium' : 'free';
+  const delta = Number(amount) * (mode === 'deduct' ? -1 : 1);
+  const projected = user.credits + delta;
+  const valid = mode === 'plan' || (/^[1-9]\d*$/.test(amount) && Number.isSafeInteger(projected)
+    && projected >= 0 && (mode === 'add' || !!reason.trim()));
 
-function formatDate(dateStr: string | null): string {
-  if (!dateStr) return '—';
-  return new Intl.DateTimeFormat('zh-TW', {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(dateStr));
-}
-
-export function UserDetailModal({
-  user,
-  open,
-  onClose,
-  transactions,
-  transactionsLoading,
-  transactionsPagination,
-  onFetchTransactions,
-  onAddCredits,
-  onDeductCredits,
-  onUpdateTier,
-  addingCredits,
-  deductingCredits,
-  updatingTier,
-}: UserDetailModalProps) {
-  const t = useTranslations();
-  const [addAmount, setAddAmount] = useState('10');
-  const [addReason, setAddReason] = useState('');
-  const [deductAmount, setDeductAmount] = useState('');
-  const [deductReason, setDeductReason] = useState('');
-
-  // Fetch transactions when user changes
-  useEffect(() => {
-    if (user && open) {
-      onFetchTransactions(user.uid);
-    }
-  }, [user, open, onFetchTransactions]);
-
-  if (!user) return null;
-
-  const handleAddCredits = async () => {
-    const amount = parseInt(addAmount, 10);
-    if (isNaN(amount) || amount <= 0) return;
-
-    const success = await onAddCredits(user.uid, amount, addReason || undefined);
-    if (success) {
-      setAddAmount('10');
-      setAddReason('');
-      // Refresh transactions
-      onFetchTransactions(user.uid);
-    }
-  };
-
-  const handleDeductCredits = async () => {
-    const amount = parseInt(deductAmount, 10);
-    if (isNaN(amount) || amount <= 0 || !deductReason.trim()) return;
-
-    const success = await onDeductCredits(user.uid, amount, deductReason.trim());
-    if (success) {
-      setDeductAmount('');
-      setDeductReason('');
-      // Refresh transactions
-      onFetchTransactions(user.uid);
-    }
-  };
-
-  const handleTierChange = async (newTier: UserTier) => {
-    await onUpdateTier(user.uid, newTier);
-  };
-
-  const isUnlimited = user.credits >= 999999;
-  const isPremium = user.tier === 'premium';
+  function save() {
+    if (!valid || mutation.isPending) return;
+    mutation.mutate(mode === 'plan' ? { tier: nextTier } : { amount: delta, reason: reason.trim() }, {
+      onSuccess: () => {
+        setReview(false);
+        setAmount('');
+        setReason('');
+      },
+    });
+  }
 
   return (
-    <Dialog open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
-        <DialogHeader className="flex-shrink-0">
-          <DialogTitle className="flex items-center gap-3">
-            <Avatar className="h-10 w-10">
-              <AvatarImage src={user.photoURL || undefined} />
-              <AvatarFallback>
-                {user.displayName?.[0] || '?'}
-              </AvatarFallback>
-            </Avatar>
-            <div>
-              <p className="font-medium">{user.displayName}</p>
-              <p className="text-sm text-muted-foreground font-normal">{user.email}</p>
-            </div>
-            {user.role === 'admin' && (
-              <Badge variant="destructive">Admin</Badge>
-            )}
-          </DialogTitle>
+    <Dialog open onOpenChange={open => { if (!open && !mutation.isPending) onClose(); }}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto p-5 sm:p-7" showCloseButton={!mutation.isPending}>
+        <DialogHeader className="min-w-0 pr-6 text-left">
+          <DialogTitle className="break-all">{user.displayName || user.email}</DialogTitle>
+          <DialogDescription className="break-all">{user.email}<br />{user.uid}</DialogDescription>
         </DialogHeader>
-
-        <Tabs defaultValue="credits" className="flex-1 flex flex-col overflow-hidden">
-          <TabsList className="flex-shrink-0 w-full grid grid-cols-2">
-            <TabsTrigger value="credits" className="gap-2">
-              <CreditCard className="h-4 w-4" />
-              點數管理
-            </TabsTrigger>
-            <TabsTrigger value="transactions" className="gap-2">
-              <History className="h-4 w-4" />
-              交易紀錄 ({transactionsPagination?.total ?? 0})
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="credits" className="flex-1 overflow-y-auto mt-4 space-y-6">
-            {/* Current balance */}
-            <div className="bg-muted/50 rounded-lg p-4 text-center">
-              <p className="text-sm text-muted-foreground mb-1">目前點數</p>
-              <p className={`text-4xl font-bold ${
-                isUnlimited
-                  ? 'text-purple-600'
-                  : user.credits > 0
-                  ? 'text-green-600'
-                  : 'text-red-600'
-              }`}>
-                {isUnlimited ? '∞' : user.credits}
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">
-                總生成次數: {user.totalGenerated}
-              </p>
-            </div>
-
-            {/* Tier management */}
-            <div className="space-y-3">
-              <div className="flex items-center gap-2">
-                <Crown className="h-4 w-4 text-yellow-600" />
-                <h3 className="font-medium">{t('tier.current')}</h3>
-              </div>
-              <div className="flex items-center gap-3">
-                <Badge
-                  variant={isPremium ? 'default' : 'secondary'}
-                  className={isPremium ? 'bg-purple-600' : ''}
-                >
-                  {t(`tier.${user.tier || 'free'}`)}
-                </Badge>
-                {isPremium ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handleTierChange('free')}
-                    disabled={updatingTier}
-                    className="gap-1"
-                  >
-                    {updatingTier ? (
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                    ) : (
-                      <ArrowDown className="h-3 w-3" />
-                    )}
-                    {t('tier.downgrade')}
-                  </Button>
-                ) : (
-                  <Button
-                    size="sm"
-                    onClick={() => handleTierChange('premium')}
-                    disabled={updatingTier}
-                    className="gap-1 bg-purple-600 hover:bg-purple-700"
-                  >
-                    {updatingTier ? (
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                    ) : (
-                      <ArrowUp className="h-3 w-3" />
-                    )}
-                    {t('tier.upgrade')}
-                  </Button>
-                )}
-              </div>
-            </div>
-
-            {/* Add credits */}
-            <div className="space-y-3">
-              <div className="flex items-center gap-2">
-                <Plus className="h-4 w-4 text-green-600" />
-                <h3 className="font-medium">增加點數</h3>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label htmlFor="add-amount">數量</Label>
-                  <Input
-                    id="add-amount"
-                    type="number"
-                    min="1"
-                    value={addAmount}
-                    onChange={(e) => setAddAmount(e.target.value)}
-                    placeholder="10"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="add-reason">原因 (選填)</Label>
-                  <Input
-                    id="add-reason"
-                    value={addReason}
-                    onChange={(e) => setAddReason(e.target.value)}
-                    placeholder="活動獎勵"
-                  />
-                </div>
-              </div>
-              <Button
-                onClick={handleAddCredits}
-                disabled={addingCredits || !addAmount}
-                className="w-full gap-2"
-              >
-                {addingCredits ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Plus className="h-4 w-4" />
-                )}
-                增加點數
-              </Button>
-            </div>
-
-            {/* Deduct credits */}
-            <div className="space-y-3">
-              <div className="flex items-center gap-2">
-                <Minus className="h-4 w-4 text-red-600" />
-                <h3 className="font-medium">扣除點數</h3>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label htmlFor="deduct-amount">數量</Label>
-                  <Input
-                    id="deduct-amount"
-                    type="number"
-                    min="1"
-                    max={user.credits}
-                    value={deductAmount}
-                    onChange={(e) => setDeductAmount(e.target.value)}
-                    placeholder="5"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="deduct-reason">原因 (必填)</Label>
-                  <Input
-                    id="deduct-reason"
-                    value={deductReason}
-                    onChange={(e) => setDeductReason(e.target.value)}
-                    placeholder="手動調整"
-                  />
-                </div>
-              </div>
-              <Button
-                onClick={handleDeductCredits}
-                disabled={deductingCredits || !deductAmount || !deductReason.trim()}
-                variant="destructive"
-                className="w-full gap-2"
-              >
-                {deductingCredits ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Minus className="h-4 w-4" />
-                )}
-                扣除點數
-              </Button>
-            </div>
-          </TabsContent>
-
-          <TabsContent value="transactions" className="flex-1 overflow-y-auto mt-4">
-            {transactionsLoading ? (
-              <div className="flex items-center justify-center py-8">
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-              </div>
-            ) : transactions.length === 0 ? (
-              <div className="text-center py-8 text-muted-foreground">
-                <History className="h-8 w-8 mx-auto mb-2 opacity-30" />
-                <p>沒有交易紀錄</p>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {transactions.map((tx) => {
-                  const config = TRANSACTION_TYPE_CONFIG[tx.type] || TRANSACTION_TYPE_CONFIG.adjustment;
-                  const isPositive = tx.amount > 0;
-
-                  return (
-                    <div
-                      key={tx.id}
-                      className="flex items-center justify-between p-3 bg-muted/30 rounded-lg"
-                    >
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <Badge variant="outline" className={config.color}>
-                            {config.label}
-                          </Badge>
-                          {tx.reason && (
-                            <span className="text-sm text-muted-foreground truncate max-w-[200px]">
-                              {tx.reason}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-muted-foreground mt-1">
-                          {formatDate(tx.createdAt)}
-                        </p>
-                      </div>
-                      <p className={`text-lg font-semibold ${
-                        isPositive ? 'text-green-600' : 'text-red-600'
-                      }`}>
-                        {isPositive ? '+' : ''}{tx.amount}
-                      </p>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </TabsContent>
-        </Tabs>
-
-        {/* User metadata */}
-        <div className="flex-shrink-0 text-xs text-muted-foreground pt-4 border-t">
-          <p>User ID: {user.uid}</p>
-          <p>加入時間: {user.createdAt ? new Date(user.createdAt).toLocaleString('zh-TW') : '—'}</p>
+        <div className="rounded-2xl bg-muted p-4">
+          <p className="text-2xl font-semibold tabular-nums">{t('credits', { amount: user.credits })}</p>
+          <p className="mt-1 text-sm">{user.role === 'admin' && t('manager') + ' · '}{t(user.tier)} · {t('generations', { count: user.totalGenerated ?? 0 })}</p>
+          {user.createdAt && <p className="mt-1 text-xs text-muted-foreground">{t('joined', { date: new Date(user.createdAt).toLocaleDateString(locale) })}</p>}
         </div>
+        {mutation.isError ? (
+          <div role="alert" className="space-y-4">
+            <p className="text-destructive">{t('changeError')}</p>
+            <Button onClick={onClose}>{t('close')}</Button>
+          </div>
+        ) : review ? (
+          <section className="space-y-4">
+            <h3 className="font-semibold">{t('verify', { action: t(mode) })}</h3>
+            <p className="break-all">{user.email || user.uid}</p>
+            <p className="text-lg font-medium">{mode === 'plan' ? t(user.tier) + ' → ' + t(nextTier)
+              : t('credits', { amount: user.credits }) + ' → ' + t('credits', { amount: projected })}</p>
+            {mode !== 'plan' && <p className="break-words text-sm">{reason}</p>}
+            {mode === 'plan' && nextTier === 'free' && <p className="text-sm text-destructive">{t('downgrade')}</p>}
+            <div className="flex justify-end gap-3">
+              <Button variant="outline" disabled={mutation.isPending} onClick={() => setReview(false)}>{t('cancel')}</Button>
+              <Button variant={mode === 'deduct' ? 'destructive' : 'default'} disabled={mutation.isPending} onClick={save}>
+                {t(mutation.isPending ? 'saving' : 'confirm')}
+              </Button>
+            </div>
+          </section>
+        ) : (
+          <>
+            {mutation.isSuccess && <p role="status" className="text-sm font-medium">{t('changed')}</p>}
+            <div role="group" aria-label={t('action')} className="flex rounded-full bg-muted p-1">
+              {(['add', 'deduct', 'plan'] as const).map(item => (
+                <Button key={item} variant="ghost" aria-pressed={item === mode}
+                  className="flex-1 px-2 aria-pressed:bg-card aria-pressed:shadow-sm" onClick={() => {
+                    setMode(item); setAmount(''); setReason(''); mutation.reset();
+                  }}>{t(item)}</Button>
+              ))}
+            </div>
+            {mode === 'plan' ? <p>{t('switch', { tier: t(nextTier) })}</p> : (
+              <>
+                <label className="space-y-2 text-sm">{t('amount')}
+                  <Input inputMode="numeric" value={amount} onChange={e => { mutation.reset(); setAmount(e.target.value); }} />
+                </label>
+                {amount && (!/^([1-9]\d*)$/.test(amount) || !Number.isSafeInteger(projected) || projected < 0)
+                  && <p role="alert" className="text-sm text-destructive">{t('badAmount')}</p>}
+                <label className="space-y-2 text-sm">{t(mode === 'add' ? 'optional' : 'reason')}
+                  <Input value={reason} onChange={e => setReason(e.target.value)} maxLength={200} />
+                </label>
+              </>
+            )}
+            <Button size="lg" disabled={!valid} onClick={() => setReview(true)}>{t('review')}</Button>
+          </>
+        )}
+        {!review && (
+          <details className="min-w-0 border-t pt-3">
+            <summary className="cursor-pointer py-1 font-medium">{t('history')}</summary>
+            <Transactions uid={user.uid} />
+          </details>
+        )}
       </DialogContent>
     </Dialog>
   );

@@ -1,37 +1,48 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
+import dynamic from 'next/dynamic';
+import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { Link } from '@/i18n/navigation';
 import { UserHeader } from '@/components/layout/headers';
-import { GeneratorTabs } from '@/components/home';
+import { PhotoStudio } from '@/components/generate/PhotoStudio';
 import { NoCreditsModal } from '@/components/credits/NoCreditsModal';
+import { Skeleton } from '@/components/ui/skeleton';
 
-/**
- * GeneratePage - Dedicated page for 3D model generation
- * Contains the Quick Generate and Advanced Flow tabs
- */
-export default function GeneratePage() {
-  const t = useTranslations('generate');
-  const [showNoCreditsModal, setShowNoCreditsModal] = useState(false);
+const PipelineFlow = dynamic(() => import('@/components/generate/PipelineFlow').then(m => m.PipelineFlow), {
+  loading: () => <Skeleton className="h-80" />,
+});
+
+function Workspace() {
+  const query = useSearchParams();
+  const t = useTranslations('studio');
+  const [showCredits, setShowCredits] = useState(false);
+  if (!query.get('id') && query.get('mode') !== 'cloud') {
+    const sample = query.get('example') === 'champ';
+    return <PhotoStudio key={String(sample)} sample={sample} pick={query.get('start') === 'photo'} />;
+  }
 
   return (
-    <div className="min-h-screen bg-background">
+    <>
+      <div className="mb-8">
+        <Link href="/generate" className="inline-flex py-2 text-sm font-medium text-muted-foreground hover:underline">← {t('local')}</Link>
+        <h1 className="studio-page-title">{t('cloud')}</h1>
+        <p className="studio-page-subtitle">{t('cloudInfo')}</p>
+      </div>
+      <PipelineFlow onNoCredits={() => setShowCredits(true)} />
+      <NoCreditsModal isOpen={showCredits} onClose={() => setShowCredits(false)} />
+    </>
+  );
+}
+
+export default function GeneratePage() {
+  return (
+    <>
       <UserHeader />
-
       <main className="studio-shell">
-        <div className="mb-10 sm:mb-12">
-          <p className="store-eyebrow mb-3">DreamForge Studio</p>
-          <h1 className="studio-page-title">{t('title')}</h1>
-          <p className="studio-page-subtitle">{t('subtitle')}</p>
-        </div>
-        <GeneratorTabs onNoCredits={() => setShowNoCreditsModal(true)} />
+        <Suspense fallback={<Skeleton className="h-96" />}><Workspace /></Suspense>
       </main>
-
-      {/* No Credits Modal */}
-      <NoCreditsModal
-        isOpen={showNoCreditsModal}
-        onClose={() => setShowNoCreditsModal(false)}
-      />
-    </div>
+    </>
   );
 }

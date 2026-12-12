@@ -2,7 +2,7 @@
 # Public marketing and discovery pages are crawlable. Account, admin, and
 # user-generated workspaces are private surfaces and should not be crawled.
 
-Sitemap: https://dreamforge.app/sitemap.xml
+Sitemap: https://dreamforge-66998.web.app/sitemap.xml
 
 User-agent: *
 Allow: /

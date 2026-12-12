@@ -4,14 +4,14 @@
       "anchor": "https://dream-forge-r2-proxy.jackg825.workers.dev",
       "service-desc": [
         {
-          "href": "https://dreamforge.app/.well-known/openapi.json",
+          "href": "https://dreamforge-66998.web.app/.well-known/openapi.json",
           "type": "application/openapi+json",
           "title": "Dream Forge Storage API OpenAPI description"
         }
       ],
       "service-doc": [
         {
-          "href": "https://dreamforge.app/docs/api/",
+          "href": "https://dreamforge-66998.web.app/docs/api/",
           "type": "text/html",
           "title": "Dream Forge API documentation"
         }
@@ -25,24 +25,24 @@
       ]
     },
     {
-      "anchor": "https://dreamforge.app",
+      "anchor": "https://dreamforge-66998.web.app",
       "service-desc": [
         {
-          "href": "https://dreamforge.app/.well-known/openapi.json",
+          "href": "https://dreamforge-66998.web.app/.well-known/openapi.json",
           "type": "application/openapi+json",
           "title": "Dream Forge API OpenAPI description"
         }
       ],
       "service-doc": [
         {
-          "href": "https://dreamforge.app/docs/api/",
+          "href": "https://dreamforge-66998.web.app/docs/api/",
           "type": "text/html",
           "title": "Dream Forge API documentation"
         }
       ],
       "describedby": [
         {
-          "href": "https://dreamforge.app/.well-known/oauth-protected-resource",
+          "href": "https://dreamforge-66998.web.app/.well-known/oauth-protected-resource",
           "type": "application/json",
           "title": "OAuth protected resource metadata"
         }

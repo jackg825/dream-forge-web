@@ -1,1 +1,0 @@
-export { GeneratorTabs } from './GeneratorTabs';
