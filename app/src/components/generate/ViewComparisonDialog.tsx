@@ -23,14 +23,14 @@ export function ViewComparisonDialog({ angle, onAngleChange, images, originalUrl
 
   return (
     <Dialog open={angle !== null} onOpenChange={(open) => { if (!open) onAngleChange(null); }}>
-      <DialogContent className="sm:max-w-4xl max-h-[90dvh] overflow-y-auto">
+      <DialogContent className="sm:max-w-4xl max-h-[90dvh] gap-3 overflow-y-auto p-4 sm:gap-5 sm:p-7">
         <DialogHeader>
           <DialogTitle>{t('viewPreview.title')}</DialogTitle>
           <DialogDescription>{t('viewPreview.description')}</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-wrap gap-2" aria-label={t('viewPreview.angles')}>
+        <div role="group" className="grid grid-cols-4 gap-1.5" aria-label={t('viewPreview.angles')}>
           {ANGLES.map((item) => (
-            <Button key={item} variant={angle === item ? 'default' : 'outline'} className="min-h-11" aria-pressed={angle === item} disabled={!images[item]} onClick={() => onAngleChange(item)}>
+            <Button key={item} variant={angle === item ? 'default' : 'outline'} className="min-h-11 px-1 text-xs sm:text-sm" aria-pressed={angle === item} disabled={!images[item]} onClick={() => onAngleChange(item)}>
               {t(`angles.${item}`)}
             </Button>
           ))}
@@ -39,7 +39,7 @@ export function ViewComparisonDialog({ angle, onAngleChange, images, originalUrl
           {originalUrl && (
             <figure>
               <figcaption className="text-sm font-medium mb-2">{t('viewPreview.original')}</figcaption>
-              <div className="relative aspect-square rounded-lg bg-muted overflow-hidden">
+              <div className="relative h-[19dvh] overflow-hidden rounded-lg bg-muted sm:aspect-square sm:h-auto">
                 <FillImage src={originalUrl} alt={t('viewPreview.original')} className="object-contain" sizes="(min-width: 640px) 420px, 90vw" />
               </div>
             </figure>
@@ -47,7 +47,7 @@ export function ViewComparisonDialog({ angle, onAngleChange, images, originalUrl
           {image && angle && (
             <figure>
               <figcaption className="text-sm font-medium mb-2">{t(`angles.${angle}`)}</figcaption>
-              <div className="relative aspect-square rounded-lg bg-muted overflow-hidden">
+              <div className="relative h-[28dvh] overflow-hidden rounded-lg bg-muted sm:aspect-square sm:h-auto">
                 <FillImage src={image.url} alt={t(`angles.${angle}`)} className="object-contain" sizes="(min-width: 640px) 420px, 90vw" />
               </div>
             </figure>

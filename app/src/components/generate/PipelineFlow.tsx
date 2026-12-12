@@ -37,6 +37,7 @@ import {
   Dialog,
   DialogContent,
   DialogHeader,
+  DialogDescription,
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
@@ -70,7 +71,6 @@ import type {
 import { downloadFile } from '@/lib/download';
 import { refreshPipelineUrls } from '@/lib/refresh-pipeline-urls';
 import {
-  GENERATION_MODE_OPTIONS,
   DEFAULT_GENERATION_MODE,
   DEFAULT_MESH_PRECISION,
   DEFAULT_GEMINI_MODEL,
@@ -205,7 +205,11 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
     hasEdits: analysisHasEdits,
   } = useImageAnalysis();
 
+  const restoredChoices = useRef('');
+  const restoredDraft = useRef('');
   const resetLocalDraftState = useCallback(() => {
+    restoredChoices.current = '';
+    restoredDraft.current = '';
     setUploadedImages([]);
     setAnalysis(null);
     setUserDescription('');
@@ -298,11 +302,17 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
   const draftAnalysis = pipeline?.status === 'draft' ? pipeline.imageAnalysis : null;
   const draftDescription = pipeline?.userDescription;
   useEffect(() => {
-    if (draftAnalysis) {
+    if (!draftAnalysis) {
+      restoredDraft.current = '';
+      return;
+    }
+    const revision = JSON.stringify([pipelineId, draftAnalysis, draftDescription]);
+    if (restoredDraft.current !== revision) {
+      restoredDraft.current = revision;
       setAnalysis(draftAnalysis);
       setUserDescription(draftDescription || draftAnalysis.description || '');
     }
-  }, [draftAnalysis, draftDescription, setAnalysis]);
+  }, [pipelineId, draftAnalysis, draftDescription, setAnalysis]);
 
   useEffect(() => {
     if (pipeline?.status === 'draft') {
@@ -324,8 +334,13 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
   // Restore persisted choices when resuming a pipeline from history.
   useEffect(() => {
     const settings = pipeline?.settings;
-    if (!settings) return;
-
+    if (!settings || !pipelineId) return;
+    // Snapshot updates also occur after correcting a view. Only load the
+    // original options on project entry or an actual entitlement change.
+    const key = JSON.stringify([pipelineId, user?.uid, user?.tier, isAdmin]);
+    if (restoredChoices.current === key) return;
+    restoredChoices.current = key;
+    setColorCount(Math.max(3, settings.colorCount ?? 7));
     const tier = user?.tier || 'free';
     if (settings.selectedStyle) setSelectedStyle(settings.selectedStyle);
     const restoredModel = settings.geminiModel &&
@@ -348,7 +363,7 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
         ? { ...restoredOptions, resolution: 512 }
         : restoredOptions
     );
-  }, [pipeline?.settings, user?.tier, isAdmin]);
+  }, [pipelineId, pipeline?.settings, user?.uid, user?.tier, isAdmin]);
 
   // Note: We no longer auto-select recommended style since user now selects style BEFORE analysis
   // The analysis uses the user's selected style for context-aware generation
@@ -381,14 +396,11 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
     }
   }, [pipeline?.status, checkStatus]);
 
-  // Clear actionLoading when pipeline transitions to generating state
-  // This ensures smooth button state after Firestore updates
-  useEffect(() => {
-    const status = pipeline?.status;
-    if (status === 'generating-images' || status === 'batch-queued' || status === 'batch-processing') {
-      setActionLoading(false);
-    }
-  }, [pipeline?.status]);
+  const openNewDraft = (id: string) => {
+    previousPipelineIdParam.current = id;
+    setPipelineId(id);
+    router.push(`?id=${encodeURIComponent(id)}`, { scroll: false });
+  };
 
   // Handle image upload and pipeline creation
   const handleStartPipeline = async () => {
@@ -422,10 +434,7 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
           );
         }
 
-        generateImages(pipelineId).catch((err) => {
-          console.error('Image generation failed:', err);
-          setActionLoading(false);
-        });
+        await generateImages(pipelineId);
         return;
       }
 
@@ -441,17 +450,11 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
         imageAnalysis || undefined,
         geminiModel
       );
-      setPipelineId(newPipelineId);
-
-      // Update URL with pipeline ID
-      router.push(`?id=${newPipelineId}`, { scroll: false });
-
-      generateImages(newPipelineId).catch((err) => {
-        console.error('Image generation failed:', err);
-        setActionLoading(false);
-      });
+      openNewDraft(newPipelineId);
+      await generateImages(newPipelineId);
     } catch (err) {
-      console.error('Failed to create pipeline:', err);
+      console.error('Failed to start view generation:', err);
+    } finally {
       setActionLoading(false);
     }
   };
@@ -485,9 +488,8 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
       );
 
       // Update state and URL so user can return to this draft
-      setPipelineId(newPipelineId);
+      openNewDraft(newPipelineId);
       setStyleChangeRequested(false);
-      router.push(`?id=${newPipelineId}`, { scroll: false });
     } catch (err) {
       console.error('Analysis failed:', err);
       // Error is handled by useImageAnalysis hook
@@ -844,10 +846,6 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
   const renderImagesReadyStep = () => {
     const meshAngles: PipelineMeshAngle[] = ['front', 'back', 'left', 'right'];
 
-    // Get mode info for display
-    const currentMode = pipeline?.generationMode || generationMode;
-    const modeInfo = GENERATION_MODE_OPTIONS[currentMode];
-
     return (
       <div className="space-y-7">
         {/* Reference images - collapsed */}
@@ -875,7 +873,9 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
           <div>
             <div className="flex items-center justify-between mb-4">
               <h4 className="text-sm font-medium">{t('images.meshImages')}</h4>
-              <Badge variant="outline" className="text-xs">{modeInfo?.meshStyle || t('images.defaultMeshStyle')}</Badge>
+              <Badge variant="outline" className="text-xs">
+                {canRegenerate ? t('images.remaining', { count: regenerationsRemaining }) : t('images.limitReached')}
+              </Badge>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               {meshAngles.map((angle) => {
@@ -905,9 +905,6 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
                         <RefreshCw className="h-4 w-4 mr-1" />
                         {t('images.regenerate')}
                       </Button>
-                      <p className="text-xs text-muted-foreground">
-                        {canRegenerate ? t('images.remaining', { count: regenerationsRemaining }) : t('images.limitReached')}
-                      </p>
                     </div>
                   </div>
                 );
@@ -1437,6 +1434,7 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
   };
 
   // Handle retry for failed pipelines
+  const retryProvider = pipeline?.settings.provider ?? 'hitem3d';
   const handleRetry = async () => {
     if (!pipelineId || !pipeline || actionLoading || creditsLoading) return;
     if (credits < retryCost) { onNoCredits(); return; }
@@ -1447,7 +1445,7 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
         await generateImages(pipelineId);
       } else if (pipeline.errorStep === 'generating-mesh') {
         // Use the provider from pipeline settings (what was originally selected)
-        await startMeshGeneration(pipeline.settings.provider, pipeline.settings.providerOptions);
+        await startMeshGeneration(retryProvider, pipeline.settings.providerOptions);
       } else if (pipeline.errorStep === 'generating-texture') {
         await startTextureGeneration();
       }
@@ -1470,11 +1468,13 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
 
   if (!user) return renderUploadStep();
   const retryCost = pipeline?.errorStep === 'generating-mesh'
-    ? PROVIDER_OPTIONS[pipeline.settings.provider || 'meshy'].creditCost
+    ? PROVIDER_OPTIONS[retryProvider].creditCost
     : pipeline?.errorStep === 'generating-texture'
       ? PIPELINE_CREDIT_COSTS.TEXTURE_GENERATION
       : (GEMINI_MODEL_OPTIONS[pipeline?.settings.geminiModel || DEFAULT_GEMINI_MODEL] ?? GEMINI_MODEL_OPTIONS[DEFAULT_GEMINI_MODEL]).creditCost;
   const viewCost = GEMINI_MODEL_OPTIONS[geminiModel].creditCost;
+  const confirmProvider = confirm === 'retry' ? retryProvider : selectedProvider;
+  const confirmOptions = confirm === 'retry' ? pipeline?.settings.providerOptions : providerOptions;
   const meshCost = PROVIDER_OPTIONS[selectedProvider].creditCost;
 
   // Check if currently processing (image generation in progress)
@@ -1564,9 +1564,17 @@ function PipelineFlowInner({ onNoCredits }: PipelineFlowProps) {
         <Dialog open onOpenChange={open => { if (!open) setConfirm(null); }}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>{confirm === 'mesh' ? t('confirmMesh', { credits: meshCost })
-                : confirm === 'views' ? t('confirmViews', { credits: viewCost }) : t('confirmRetry', { credits: retryCost })}</DialogTitle>
+              <DialogTitle>{t('reviewCharge')}</DialogTitle>
+              <DialogDescription>{confirm === 'mesh' ? t('confirmMesh', { credits: meshCost })
+                : confirm === 'views' ? t('confirmViews', { credits: viewCost }) : t('confirmRetry', { credits: retryCost })}</DialogDescription>
             </DialogHeader>
+            {(confirm === 'mesh' || (confirm === 'retry' && pipeline?.errorStep === 'generating-mesh')) && (
+              <p className="rounded-xl bg-muted p-3 text-sm font-medium">
+                {PROVIDER_OPTIONS[confirmProvider].label}
+                {confirmProvider === 'hitem3d' && ` · ${confirmOptions?.resolution ?? 512}`}
+                {confirmProvider === 'hunyuan' && confirmOptions?.faceCount && ` · ${confirmOptions.faceCount.toLocaleString(locale)}`}
+              </p>
+            )}
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setConfirm(null)}>{t('buttons.cancel')}</Button>
               <Button disabled={actionLoading || creditsLoading || regenerateLoading} onClick={() => {

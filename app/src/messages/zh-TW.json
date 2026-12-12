@@ -645,7 +645,8 @@
         "retryable": "可重試：",
         "failedStep": "失敗步驟：",
         "originalError": "原始錯誤："
-      }
+      },
+      "history": "作品紀錄"
     },
     "completion": {
       "createNew": "創建新作品",
@@ -667,10 +668,10 @@
       "meshViewsLabel": "網格視圖"
     },
     "images": {
-      "meshImages": "網格用圖片",
+      "meshImages": "核對四面圖",
       "referenceImages": "參考圖片",
       "regenerate": "重新生成",
-      "remaining": "剩餘 {count} 次",
+      "remaining": "可再修正 {count} 次",
       "limitReached": "已達上限",
       "defaultMeshStyle": "7色優化"
     },
@@ -772,7 +773,8 @@
     "confirmRetry": "要使用 {credits} 點重試這個步驟嗎？",
     "options": "模型與品質",
     "confirm": "確認",
-    "replaceViews": "重做整組視圖 · {credits} 點"
+    "replaceViews": "重做整組視圖 · {credits} 點",
+    "reviewCharge": "確認使用點數"
   },
   "selectors": {
     "imageProcessingMode": "圖片處理模式",

@@ -26,7 +26,6 @@ import {
 } from '@/components/ui/collapsible';
 import {
   type ErrorCategory,
-  type RecoveryAction,
   formatErrorDisplay,
   ERROR_CATEGORY_INFO,
 } from '@/types/errors';
@@ -159,35 +158,6 @@ export function PipelineErrorState({
   const categoryInfo = ERROR_CATEGORY_INFO[categorized.category];
   const canRetry = categorized.retryable && isRetryableStep(errorStep);
 
-  // Handle recovery action clicks
-  const handleRecoveryAction = async (action: RecoveryAction) => {
-    switch (action.type) {
-      case 'retry':
-        await onRetry();
-        break;
-      case 'retry_batch':
-        // Batch mode is intentionally disabled until it uses the same claim/credit path.
-        break;
-      case 'wait':
-        // Show wait message, could add a timer
-        break;
-      case 'change_input':
-        onReset();
-        break;
-      case 'purchase':
-        router.push('/#pricing');
-        break;
-      case 'contact_support':
-        window.open('mailto:support@dreamforge.com', '_blank');
-        break;
-      case 'resume':
-        router.push('/dashboard/history');
-        break;
-      default:
-        break;
-    }
-  };
-
   return (
     <div className="flex flex-col items-center justify-center py-12">
       {/* Icon */}
@@ -242,28 +212,11 @@ export function PipelineErrorState({
           </Button>
         )}
 
-        {/* Category-specific actions */}
-        {categorized.recoveryActions
-          .filter((action) => {
-            // Skip retry if we already show it
-            if (action.type === 'retry' && canRetry) return false;
-            // Skip certain actions based on context
-            if (action.type === 'retry_batch' || action.type === 'wait') return false;
-            return true;
-          })
-          .slice(0, 2) // Limit to 2 additional actions
-          .map((action, idx) => (
-            <Button
-              key={idx}
-              variant={action.primary && !canRetry ? 'default' : 'outline'}
-              onClick={() => handleRecoveryAction(action)}
-              disabled={isRetrying}
-            >
-              {action.type === 'purchase' && <CreditCard className="mr-2 h-4 w-4" />}
-              {action.type === 'resume' && <ExternalLink className="mr-2 h-4 w-4" />}
-              {action.label}
-            </Button>
-          ))}
+        {pipeline && (
+          <Button variant="outline" onClick={() => router.push('/dashboard/history')} disabled={isRetrying}>
+            <ExternalLink className="size-4" />{t('history')}
+          </Button>
+        )}
 
         {/* Always show reset */}
         <Button

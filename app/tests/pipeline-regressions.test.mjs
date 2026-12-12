@@ -281,7 +281,7 @@ function flowFixture() {
   const { PipelineFlow } = sourceLoader(overrides)('components/generate/PipelineFlow.tsx');
   const inner = PipelineFlow({ onNoCredits: () => calls.push({ name: 'noCredits' }) }).props.children;
   const render = () => host.render(() => inner.type(inner.props));
-  return { render, host, calls, StyleSelector, finishAnalysis, analysis };
+  return { render, host, calls, StyleSelector, finishAnalysis, analysis, hook, overrides };
 }
 
 for (const outcome of ['success', 'failure']) {
@@ -321,3 +321,29 @@ for (const outcome of ['success', 'failure']) {
     fixture.host.unmount();
   });
 }
+
+test('image correction snapshots do not reset pending mesh options and draft color count restores', () => {
+  const fixture = flowFixture();
+  const { hook, overrides } = fixture;
+  hook.pipeline.settings.colorCount = 9;
+  let tree = fixture.render();
+  assert.equal(descendants(tree, node => node.type === overrides['./ImageAnalysisPanel'].ImageAnalysisPanel)[0].props.colorCount, 9);
+  hook.pipeline = { ...hook.pipeline, status: 'images-ready' };
+  const selector = () => descendants(fixture.render(), node => node.type === overrides['./ProviderSelector'].ProviderSelector)[0];
+  const options = () => descendants(fixture.render(), node => node.type === overrides['./ProviderOptionsPanel'].ProviderOptionsPanel)[0];
+  selector().props.onChange('hunyuan');
+  options().props.onChange({ faceCount: 85000 });
+  hook.pipeline = { ...hook.pipeline, settings: { ...hook.pipeline.settings }, regenerationsUsed: 1 };
+  assert.equal(selector().props.value, 'hunyuan');
+  assert.equal(options().props.options.faceCount, 85000);
+  fixture.host.unmount();
+});
+
+test('a completed generate call unlocks controls even without an intermediate generating snapshot', async () => {
+  const fixture = flowFixture();
+  const button = () => descendants(fixture.render(), node => node.type === Button && textOf(node).includes('buttons.generateViewsWithCredits'))[0];
+  await button().props.onClick();
+  assert.equal(fixture.calls.filter(call => call.name === 'generateImages').length, 1);
+  assert.equal(button().props.disabled, false);
+  fixture.host.unmount();
+});

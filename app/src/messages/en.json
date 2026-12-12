@@ -645,7 +645,8 @@
         "retryable": "Retryable: ",
         "failedStep": "Failed step: ",
         "originalError": "Original error: "
-      }
+      },
+      "history": "Project history"
     },
     "completion": {
       "createNew": "Create New",
@@ -667,10 +668,10 @@
       "meshViewsLabel": "Mesh Views"
     },
     "images": {
-      "meshImages": "Mesh Images",
+      "meshImages": "Review four views",
       "referenceImages": "Reference Images",
       "regenerate": "Regenerate",
-      "remaining": "{count} remaining",
+      "remaining": "{count} corrections left",
       "limitReached": "Limit reached",
       "defaultMeshStyle": "7-color optimized"
     },
@@ -772,7 +773,8 @@
     "confirmRetry": "Retry this step for {credits} credits?",
     "options": "Model and quality",
     "confirm": "Confirm",
-    "replaceViews": "Replace views · {credits} credits"
+    "replaceViews": "Replace views · {credits} credits",
+    "reviewCharge": "Review credit use"
   },
   "selectors": {
     "imageProcessingMode": "Image Processing Mode",
