@@ -452,10 +452,41 @@ test('admin mesh previews use unique paths, require a GLB and poll only active t
     const result = await api.adminCheckPreviewStatus(request, context);
     assert.equal(result.status, taskId === 'missing-glb' ? 'failed' : 'completed');
     await api.adminCheckPreviewStatus(request, context);
-    if (taskId === 'first') await api.adminConfirmPreview(request, context);
+    if (taskId === 'first') {
+      await api.adminConfirmPreview(request, context);
+      const saved = harness.docs.get('pipelines/p1');
+      assert.equal(saved.status, 'mesh-ready');
+      assert.equal(saved.meshyMeshTaskId, 'first');
+      assert.equal(saved.providerTaskId, 'first');
+      assert.equal(saved.meshFormat, 'glb');
+    }
     if (taskId === 'second') assert.notEqual(harness.docs.get('pipelines/p1').meshUrl, result.meshUrl);
   }
   assert.equal(polls, 3);
+});
+
+test('admin mesh replacement clears old provider tasks and preserves a separate paid texture', async () => {
+  const harness = pipelineHarness(pipelineFixture({
+    status: 'completed', meshyMeshTaskId: 'old', meshyTextureTaskId: 'old-texture',
+    texturedModelUrl: 'paid-texture', adminPreview: {
+      taskId: 'new', provider: 'tripo', taskStatus: 'completed', meshUrl: 'new-mesh', meshStoragePath: 'new.glb',
+    },
+  }));
+  const api = harness.load('handlers/admin.ts');
+  harness.docs.get('users/u1').role = 'admin';
+  const request = { pipelineId: 'p1', targetField: 'mesh', expectedStoragePath: 'new.glb' };
+  await assert.rejects(api.adminConfirmPreview(request, context), { code: 'failed-precondition' });
+  const original = harness.docs.get('pipelines/p1');
+  assert.equal(original.texturedModelUrl, 'paid-texture');
+  delete original.texturedModelUrl;
+  await api.adminConfirmPreview(request, context);
+  const saved = harness.docs.get('pipelines/p1');
+  assert.equal(saved.settings.provider, 'tripo');
+  assert.equal(saved.providerTaskId, 'new');
+  assert.equal(saved.meshyMeshTaskId, undefined);
+  assert.equal(saved.meshyTextureTaskId, undefined);
+  saved.texturedModelUrl = 'paid-texture';
+  await assert.rejects(api.adminStartPipelineMesh({ pipelineId: 'p1' }, context), { code: 'failed-precondition' });
 });
 
 for (const operation of ['addCredits', 'deductCredits']) {

@@ -767,6 +767,13 @@ function previewPipelineRef(id) {
     }
     return db.collection('pipelines').doc(id);
 }
+function requireReplaceableMesh(pipeline) {
+    // The viewer prefers a separate textured output. Replacing just its base
+    // mesh would leave the user looking at the old model.
+    if (pipeline.texturedModelUrl || pipeline.texturedModelStoragePath) {
+        throw new functions.https.HttpsError('failed-precondition', 'Cannot replace a mesh with a separate textured output');
+    }
+}
 // Prevent two admin tabs from starting overlapping paid preview calls.
 // A crashed request expires after the longest callable timeout (180s).
 async function claimPreview(ref, angle) {
@@ -786,6 +793,8 @@ async function claimPreview(ref, angle) {
         if (angle ? preview?.meshImages?.[angle] : preview?.meshUrl && preview.taskStatus !== 'failed') {
             throw new functions.https.HttpsError('failed-precondition', 'Review the existing preview first');
         }
+        if (!angle)
+            requireReplaceableMesh(current);
         if (!angle && PREVIEW_ANGLES.some((dir) => !current.meshImages?.[dir]?.url)) {
             throw new functions.https.HttpsError('failed-precondition', 'Pipeline images not ready');
         }
@@ -1189,15 +1198,26 @@ exports.adminConfirmPreview = functions
         confirmedField = `meshImages.${angle}`;
     }
     else if (targetField === 'mesh') {
-        if (!preview.meshUrl || (preview.taskStatus && preview.taskStatus !== 'completed')) {
+        requireReplaceableMesh(pipeline);
+        if (!preview.meshUrl || !preview.meshStoragePath || !preview.taskId || !preview.provider ||
+            (preview.taskStatus && preview.taskStatus !== 'completed')) {
             throw new functions.https.HttpsError('failed-precondition', 'No mesh preview to confirm');
         }
+        // Retexturing must use the accepted mesh, never the previous provider's task.
+        const clear = admin.firestore.FieldValue.delete();
+        updates.status = 'mesh-ready';
+        updates.error = clear;
+        updates.errorStep = clear;
+        updates.completedAt = clear;
+        updates.providerTaskId = preview.taskId;
+        updates.meshyMeshTaskId = preview.provider === 'meshy' ? preview.taskId : clear;
+        updates.meshyTextureTaskId = clear;
+        updates.meshFormat = 'glb';
         updates['meshUrl'] = preview.meshUrl;
         updates['meshStoragePath'] = preview.meshStoragePath;
-        updates['meshDownloadFiles'] = preview.meshDownloadFiles;
-        if (preview.provider) {
-            updates['settings.provider'] = preview.provider;
-        }
+        updates['meshDownloadFiles'] = preview.meshDownloadFiles ?? [];
+        updates['settings.provider'] = preview.provider;
+        updates['settings.providerOptions'] = clear;
         // Clear mesh preview fields
         updates['adminPreview.meshUrl'] = admin.firestore.FieldValue.delete();
         updates['adminPreview.meshStoragePath'] = admin.firestore.FieldValue.delete();
