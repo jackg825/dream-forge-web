@@ -4,18 +4,19 @@ import { useState } from 'react';
 import Image from 'next/image';
 import { useTranslations } from 'next-intl';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { sampleViews } from '@/lib/studio';
 
 const views = ['front', 'left', 'back', 'right'] as const;
 
 export function FigurinePreview() {
   const t = useTranslations('site.hero');
-  const [view, setView] = useState<typeof views[number]>('left');
+  const [view, setView] = useState<typeof views[number]>('front');
 
   return (
     <div className="mx-auto w-full max-w-[35rem] md:mr-0">
       <div className="relative isolate aspect-[5/4] rounded-[32px] bg-[#faf8f4]">
         <Image
-          src={`/studio/pip-${view}.webp`}
+          src={sampleViews[view]}
           alt={t('alt', { view: t(view) })}
           width={627}
           height={627}
@@ -51,7 +52,7 @@ export function FigurinePreview() {
           <label key={angle} className="group flex cursor-pointer flex-col items-center gap-1.5">
             <input type="radio" name="angle" value={angle} checked={angle === view} onChange={() => setView(angle)} className="peer sr-only" />
             <span className="rounded-xl border border-border bg-white p-1.5 transition-colors group-hover:border-foreground/60 peer-checked:border-primary peer-checked:ring-1 peer-checked:ring-primary peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-ring">
-              <Image src={`/studio/pip-${angle}.webp`} alt="" width={48} height={48} className="size-10 object-contain sm:size-12" />
+              <Image src={sampleViews[angle]} alt="" width={48} height={48} className="size-10 object-contain sm:size-12" />
             </span>
             <span className="text-xs font-medium text-muted-foreground peer-checked:text-primary">{t(angle)}</span>
           </label>
