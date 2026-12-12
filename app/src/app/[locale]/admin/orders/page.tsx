@@ -1,278 +1,155 @@
 'use client';
 
-/**
- * Admin Orders Page
- *
- * Order management dashboard with Kanban and List views
- */
-
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { AdminGuard } from '@/components/auth/AdminGuard';
-import { AdminHeader } from '@/components/layout/headers';
+import { LayoutGrid, List, Loader2, PackageCheck, RefreshCw } from 'lucide-react';
 import { useAdminOrders } from '@/hooks/useOrders';
 import { OrderKanban, OrderList, OrderDetailPanel } from '@/components/admin/orders';
-import { Card, CardContent } from '@/components/ui/card';
+import { statuses } from '@/components/admin/orders/workflow';
 import { Button } from '@/components/ui/button';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Badge } from '@/components/ui/badge';
-import {
-  Loader2,
-  LayoutGrid,
-  List,
-  Package,
-  DollarSign,
-  Users,
-  TrendingUp,
-  RefreshCw,
-} from 'lucide-react';
-import type { AdminOrder, OrderStatus, UpdateOrderStatusRequest } from '@/types/order';
+import type { AdminOrder, OrderStatus } from '@/types/order';
 
-function AdminOrdersContent() {
-  const t = useTranslations('adminOrders');
-
-  const {
-    orders,
-    loading,
-    fetchOrders,
-    fetchStats,
-    stats,
-    updateOrderStatus,
-    updateTracking,
-    updatingStatus,
-    updatingTracking,
-  } = useAdminOrders();
-
-  const [viewMode, setViewMode] = useState<'kanban' | 'list'>('kanban');
-  const [selectedOrder, setSelectedOrder] = useState<AdminOrder | null>(null);
-  const [showDetail, setShowDetail] = useState(false);
-
-  // Fetch data on mount
-  useEffect(() => {
-    fetchOrders();
-    fetchStats();
-  }, [fetchOrders, fetchStats]);
-
-  const handleSelectOrder = (order: AdminOrder) => {
-    setSelectedOrder(order);
-    setShowDetail(true);
-  };
-
-  const handleCloseDetail = () => {
-    setShowDetail(false);
-    setSelectedOrder(null);
-  };
-
-  const handleUpdateStatus = async (request: UpdateOrderStatusRequest) => {
-    const result = await updateOrderStatus(request);
-    if (result) {
-      // Refresh orders and close panel
-      await fetchOrders();
-      await fetchStats();
-      handleCloseDetail();
-    }
-  };
-
-  const handleUpdateTracking = async (
-    orderId: string,
-    tracking: { carrier: string; trackingNumber: string; trackingUrl?: string }
-  ) => {
-    const result = await updateTracking(orderId, tracking);
-    if (result) {
-      await fetchOrders();
-      handleCloseDetail();
-    }
-  };
-
-  const handleQuickStatusUpdate = async (orderId: string, status: OrderStatus) => {
-    await handleUpdateStatus({ orderId, newStatus: status });
-  };
-
-  const formatPrice = (cents: number) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-    }).format(cents / 100);
-  };
-
-  return (
-    <div className="min-h-screen bg-background">
-      <AdminHeader />
-
-      <main className="studio-shell max-w-[1600px]">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-6 mb-10">
-          <div>
-            <h1 className="studio-page-title">
-              {t('title')}
-            </h1>
-            <p className="studio-page-subtitle">
-              {t('subtitle')}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                fetchOrders();
-                fetchStats();
-              }}
-              disabled={loading}
-            >
-              {loading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <RefreshCw className="h-4 w-4" />
-              )}
-              <span className="ml-2">{t('refresh')}</span>
-            </Button>
-          </div>
-        </div>
-
-        {/* Stats cards */}
-        {stats && (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
-            {/* Today's orders */}
-            <Card>
-              <CardContent className="pt-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm text-muted-foreground">{t('stats.todayOrders')}</p>
-                    <p className="mt-2 text-[32px] font-semibold tracking-tight">{stats.daily.orders}</p>
-                  </div>
-                  <div className="w-11 h-11 rounded-2xl bg-muted flex items-center justify-center">
-                    <Package className="h-5 w-5 text-foreground" />
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Today's revenue */}
-            <Card>
-              <CardContent className="pt-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm text-muted-foreground">{t('stats.todayRevenue')}</p>
-                    <p className="mt-2 text-[32px] font-semibold tracking-tight">{formatPrice(stats.daily.revenue)}</p>
-                  </div>
-                  <div className="w-11 h-11 rounded-2xl bg-muted flex items-center justify-center">
-                    <DollarSign className="h-5 w-5 text-foreground" />
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Weekly orders */}
-            <Card>
-              <CardContent className="pt-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm text-muted-foreground">{t('stats.weeklyOrders')}</p>
-                    <p className="mt-2 text-[32px] font-semibold tracking-tight">{stats.weekly.totalOrders}</p>
-                  </div>
-                  <div className="w-11 h-11 rounded-2xl bg-muted flex items-center justify-center">
-                    <TrendingUp className="h-6 w-6 text-primary" />
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* New customers today */}
-            <Card>
-              <CardContent className="pt-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm text-muted-foreground">{t('stats.newCustomers')}</p>
-                    <p className="mt-2 text-[32px] font-semibold tracking-tight">{stats.daily.newCustomers}</p>
-                  </div>
-                  <div className="w-11 h-11 rounded-2xl bg-muted flex items-center justify-center">
-                    <Users className="h-5 w-5 text-foreground" />
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-        )}
-
-        {/* Status summary */}
-        {stats && (
-          <div className="flex flex-wrap gap-2 mb-6">
-            {Object.entries(stats.statusCounts).map(([status, count]) => (
-              <Badge key={status} variant="outline" className="text-sm">
-                {t(`status.${status}`)}: {count}
-              </Badge>
-            ))}
-          </div>
-        )}
-
-        {/* View toggle and orders */}
-        <Tabs value={viewMode} onValueChange={(v) => setViewMode(v as 'kanban' | 'list')}>
-          <div className="flex items-center justify-between mb-4">
-            <TabsList>
-              <TabsTrigger value="kanban" className="gap-2">
-                <LayoutGrid className="h-4 w-4" />
-                {t('viewMode.kanban')}
-              </TabsTrigger>
-              <TabsTrigger value="list" className="gap-2">
-                <List className="h-4 w-4" />
-                {t('viewMode.list')}
-              </TabsTrigger>
-            </TabsList>
-
-            <Badge variant="secondary">
-              {orders.length} {t('ordersCount')}
-            </Badge>
-          </div>
-
-          <TabsContent value="kanban" className="mt-0">
-            {loading ? (
-              <div className="store-card flex items-center justify-center py-20">
-                <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-              </div>
-            ) : (
-              <OrderKanban
-                orders={orders}
-                onSelectOrder={handleSelectOrder}
-                selectedOrderId={selectedOrder?.id}
-              />
-            )}
-          </TabsContent>
-
-          <TabsContent value="list" className="mt-0">
-            <Card>
-              <CardContent className="p-0">
-                <OrderList
-                  orders={orders}
-                  loading={loading}
-                  onSelectOrder={handleSelectOrder}
-                  onUpdateStatus={handleQuickStatusUpdate}
-                  selectedOrderId={selectedOrder?.id}
-                />
-              </CardContent>
-            </Card>
-          </TabsContent>
-        </Tabs>
-      </main>
-
-      {/* Order Detail Panel */}
-      <OrderDetailPanel
-        order={selectedOrder}
-        open={showDetail}
-        onClose={handleCloseDetail}
-        onUpdateStatus={handleUpdateStatus}
-        onUpdateTracking={handleUpdateTracking}
-        updating={updatingStatus || updatingTracking}
-      />
-    </div>
-  );
-}
+const pageSize = 50;
+const lastOffset = 1000; // listAllOrders limit in functions/src/handlers/orders.ts
 
 export default function AdminOrdersPage() {
+  const t = useTranslations('adminOrders');
+  const common = useTranslations('common');
+  const {
+    orders, loading, loadError, pagination, fetchOrders, fetchStats,
+    stats, statsError, updateOrder, updating,
+  } = useAdminOrders();
+  const [status, setStatus] = useState<OrderStatus | ''>('pending');
+  const [offset, setOffset] = useState(0);
+  const [board, setBoard] = useState(false);
+  const [selected, setSelected] = useState<AdminOrder | null>(null);
+  const [updatedId, setUpdatedId] = useState('');
+
+  useEffect(() => {
+    fetchStats();
+    fetchOrders({ status: 'pending', offset: 0, limit: pageSize });
+  }, [fetchOrders, fetchStats]);
+
+  function loadPage(nextStatus: OrderStatus | '', nextOffset: number) {
+    setStatus(nextStatus);
+    setOffset(nextOffset);
+    setUpdatedId('');
+    fetchOrders({ status: nextStatus || undefined, offset: nextOffset, limit: pageSize });
+  }
+
+  async function save(request: Parameters<typeof updateOrder>[0]) {
+    if (!await updateOrder(request)) return false;
+    setSelected(null);
+    const leavesPage = status && 'newStatus' in request && orders.length === 1;
+    loadPage(status, leavesPage ? Math.max(0, offset - pageSize) : offset);
+    fetchStats();
+    setUpdatedId(request.orderId);
+    return true;
+  }
+
+  const Results = board ? OrderKanban : OrderList;
+
   return (
-    <AdminGuard>
-      <AdminOrdersContent />
-    </AdminGuard>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <select
+          value={status}
+          aria-label={t('list.status')}
+          className="h-11 min-w-40 flex-1 rounded-xl border bg-card px-3 font-medium sm:flex-none"
+          onChange={(event) => loadPage(event.target.value as OrderStatus | '', 0)}
+        >
+          <option value="">{t('all')}</option>
+          {statuses.map((value) => (
+            <option key={value} value={value}>
+              {t(`status.${value}`)}{stats ? ` (${stats.statusCounts[value] ?? 0})` : ''}
+            </option>
+          ))}
+        </select>
+        <Button
+          variant="outline"
+          disabled={loading}
+          onClick={() => { loadPage(status, offset); fetchStats(); }}
+          className="h-11"
+          aria-label={t('refresh')}
+        >
+          <RefreshCw className={loading ? 'animate-spin' : undefined} aria-hidden="true" />
+          <span className="hidden sm:inline">{t('refresh')}</span>
+        </Button>
+        <div role="group" aria-label={t('view')} className="ml-auto flex rounded-full border bg-card p-1">
+          {[{ mode: 'list', icon: List }, { mode: 'kanban', icon: LayoutGrid }].map(({ mode, icon: Icon }) => (
+            <Button
+              key={mode}
+              size="sm"
+              aria-pressed={(mode === 'kanban') === board}
+              variant={(mode === 'kanban') === board ? 'secondary' : 'ghost'}
+              onClick={() => {
+                setBoard(mode === 'kanban');
+                if (mode === 'kanban' && !board && status) loadPage('', 0);
+              }}
+            >
+              <Icon aria-hidden="true" /> {t(`viewMode.${mode}`)}
+            </Button>
+          ))}
+        </div>
+      </div>
+      {updatedId && (
+        <p role="status" className="break-all rounded-xl bg-card p-4 text-sm">
+          {t('updated', { id: updatedId })}
+        </p>
+      )}
+      {loading ? (
+        <div role="status" className="flex justify-center gap-3 py-16 text-muted-foreground">
+          <Loader2 className="animate-spin" aria-hidden="true" /> {common('loading')}
+        </div>
+      ) : loadError ? (
+        <p role="alert" className="rounded-xl bg-destructive/10 p-5 text-destructive">{t('loadError')}</p>
+      ) : orders.length ? (
+        <Results orders={orders} onSelectOrder={setSelected} />
+      ) : (
+        <div className="store-card space-y-4 px-6 py-14 text-center">
+          <PackageCheck className="mx-auto size-9 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
+          <p>{t(status === 'pending' && !offset ? 'noPending' : 'list.noOrders')}</p>
+          {status && <Button variant="outline" onClick={() => loadPage('', 0)}>{t('all')}</Button>}
+        </div>
+      )}
+      {pagination && (pagination.hasMore || offset > 0) && (
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          {orders.length > 0 && (
+            <p className="mr-auto text-sm text-muted-foreground">
+              {t('range', { start: offset + 1, end: offset + orders.length, total: pagination.total })}
+            </p>
+          )}
+          <Button variant="outline" disabled={!offset} onClick={() => loadPage(status, offset - pageSize)}>
+            {common('previous')}
+          </Button>
+          <Button variant="outline" disabled={!pagination.hasMore || offset >= lastOffset} onClick={() => loadPage(status, offset + pageSize)}>
+            {common('next')}
+          </Button>
+          {pagination.hasMore && offset >= lastOffset && <p className="w-full text-sm">{t('refine')}</p>}
+        </div>
+      )}
+      {statsError && <p role="alert" className="text-sm text-destructive">{t('statsError')}</p>}
+      {stats && (
+        <details className="border-t">
+          <summary className="cursor-pointer py-4 text-sm font-medium">{t('summary')}</summary>
+          <dl className="grid grid-cols-2 gap-5 sm:grid-cols-4">
+            {Object.entries({
+              todayOrders: stats.daily.orders,
+              'status.pending': stats.statusCounts.pending,
+              weeklyOrders: stats.weekly.totalOrders,
+              newCustomers: stats.daily.newCustomers,
+            }).map(([key, value]) => (
+              <div key={key}>
+                <dt className="text-sm text-muted-foreground">{t(key === 'status.pending' ? key : `stats.${key}`)}</dt>
+                <dd className="mt-1 break-all text-2xl font-semibold tabular-nums">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      )}
+      {selected && (
+        <OrderDetailPanel order={selected} onClose={() => setSelected(null)} onSave={save} updating={updating} />
+      )}
+    </div>
   );
 }

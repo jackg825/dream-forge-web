@@ -1,357 +1,213 @@
 'use client';
 
-/**
- * Admin Print Settings Page
- *
- * Configure print materials, sizes, colors, and pricing
- */
-
-import { useEffect, useState } from 'react';
-import { useTranslations } from 'next-intl';
-import { AdminGuard } from '@/components/auth/AdminGuard';
-import { AdminHeader } from '@/components/layout/headers';
-import { usePrintConfig } from '@/hooks/useOrders';
+import { useRef, useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import { httpsCallable } from 'firebase/functions';
+import { Loader2, RefreshCw } from 'lucide-react';
 import { functions } from '@/lib/firebase';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { usePrintConfig } from '@/hooks/useOrders';
+import { formatOrderAmount } from '@/lib/order-amount';
+import { ConfirmChange } from '@/components/admin/orders/ConfirmChange';
+import { priceInCents, samePricing } from '@/components/admin/orders/workflow';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Switch } from '@/components/ui/switch';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import {
-  Loader2,
-  Save,
-  RefreshCw,
-  Palette,
-  Ruler,
-  Package,
-  DollarSign,
-} from 'lucide-react';
-import type { PrintMaterial, PrintSizeId } from '@/types/order';
+import type { PrintConfigResponse } from '@/types/order';
 
-const EMPTY_PRICING = {} as Record<PrintMaterial, Record<PrintSizeId, number>>;
+type SaveResult = 'success' | 'error' | 'conflict' | 'reloadError';
 
-function PrintSettingsContent() {
-  const t = useTranslations('adminSettings');
-
-  const { materials, sizes, colors, pricing, loading, refresh } = usePrintConfig();
-
+export default function PrintSettingsPage() {
+  const t = useTranslations('adminSettings.print');
+  const locale = useLocale();
+  const zh = locale === 'zh-TW';
+  const { materials, sizes, colors, pricing, loading, error, refresh } = usePrintConfig();
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [reviewing, setReviewing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [saveResult, setSaveResult] = useState<'success' | 'error' | null>(null);
-  const [editedPricing, setEditedPricing] = useState<Record<PrintMaterial, Record<PrintSizeId, number>>>(EMPTY_PRICING);
+  const [result, setResult] = useState<SaveResult | null>(null);
+  const inFlight = useRef(false);
 
-  // Initialize edited pricing from loaded config
-  useEffect(() => {
-    if (pricing && Object.keys(pricing).length > 0) {
-      setEditedPricing(structuredClone(pricing));
-    }
-  }, [pricing]);
+  const rows = materials.map((material) => ({
+    id: material.id,
+    name: zh ? material.nameZh : material.name,
+    description: zh ? material.descriptionZh : material.description,
+    maxColors: material.maxColors,
+    estimatedDays: material.estimatedDays,
+    cells: sizes.map((size) => {
+      const key = `${material.id}/${size.id}`;
+      const current = pricing[material.id]?.[size.id];
+      const input = edits[key] ?? (Number.isInteger(current) ? (current / 100).toFixed(2) : '');
+      return {
+        key, current, input,
+        price: priceInCents(input),
+        material: material.id,
+        size: size.id,
+        name: zh ? size.displayNameZh : size.displayName,
+      };
+    }),
+  }));
+  const changes = rows.flatMap((row) => row.cells.filter((cell) => cell.price !== cell.current));
+  const invalid = changes.some(({ price }) => price === null);
 
-  const handlePricingChange = (material: PrintMaterial, size: PrintSizeId, value: string) => {
-    const cents = Math.round(parseFloat(value) * 100) || 0;
-    setSaveResult(null);
-    setEditedPricing((prev) => ({
-      ...prev,
-      [material]: {
-        ...prev[material],
-        [size]: cents,
-      },
-    }));
-  };
-
-  const handleSavePricing = async () => {
-    if (!functions) return;
-
+  async function save() {
+    if (!functions || invalid || !changes.length || inFlight.current) return;
+    inFlight.current = true;
     setSaving(true);
-    setSaveResult(null);
+    setResult(null);
     try {
-      const updatePricingFn = httpsCallable<{ pricing: typeof editedPricing }, { success: boolean }>(
-        functions,
-        'updatePricing'
-      );
-      await updatePricingFn({ pricing: editedPricing });
-      await refresh();
-      setSaveResult('success');
-    } catch (error) {
-      console.error('Failed to save pricing:', error);
-      setSaveResult('error');
+      // The callable replaces the whole matrix. Check for another admin's edits
+      // and preserve hidden materials and sizes that were not on this form.
+      const getConfig = httpsCallable<void, PrintConfigResponse>(functions, 'getPrintConfig');
+      const { data: latest } = await getConfig();
+      if (!latest.success) throw new Error('getPrintConfig');
+      if (!samePricing(pricing, latest.pricing)) {
+        setResult('conflict');
+        return;
+      }
+      const matrix = structuredClone(latest.pricing);
+      for (const { price, material, size } of changes) {
+        if (price === null) return;
+        matrix[material][size] = price;
+      }
+      const update = httpsCallable<{ pricing: typeof matrix }, { success: boolean }>(functions, 'updatePricing');
+      const { data } = await update({ pricing: matrix });
+      if (!data.success) throw new Error('updatePricing');
+
+      setEdits({});
+      setResult(await refresh() ? 'success' : 'reloadError');
+    } catch {
+      setResult('error');
     } finally {
+      setReviewing(false);
       setSaving(false);
+      inFlight.current = false;
     }
-  };
-
-  const formatPrice = (cents: number) => {
-    return (cents / 100).toFixed(2);
-  };
-
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-background">
-        <AdminHeader />
-        <main className="studio-shell">
-          <div className="store-card flex items-center justify-center py-20">
-            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-          </div>
-        </main>
-      </div>
-    );
   }
 
   return (
-    <div className="min-h-screen bg-background">
-      <AdminHeader />
-
-      <main className="studio-shell">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-6 mb-10">
-          <div>
-            <h1 className="studio-page-title">
-              {t('print.title')}
-            </h1>
-            <p className="studio-page-subtitle">
-              {t('print.subtitle')}
-            </p>
+    <div className="space-y-6">
+      <section className="store-card space-y-5 p-5 sm:p-7" aria-busy={loading || saving}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="max-w-xl">
+            <h2 className="text-xl font-semibold">{t('pricing.title')}</h2>
+            <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{t('pricing.description')}</p>
           </div>
-
-          <Button variant="outline" size="sm" onClick={refresh} disabled={loading}>
-            {loading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <RefreshCw className="h-4 w-4" />
-            )}
-            <span className="ml-2">{t('print.refresh')}</span>
+          <Button variant="outline" disabled={loading || saving} onClick={() => { setResult(null); refresh(); }}>
+            <RefreshCw aria-hidden="true" /> {t('refresh')}
           </Button>
         </div>
-
-        <Tabs defaultValue="pricing">
-          <TabsList className="mb-8 h-auto flex-wrap rounded-2xl p-1.5">
-            <TabsTrigger value="pricing" className="gap-2">
-              <DollarSign className="h-4 w-4" />
-              {t('print.tabs.pricing')}
-            </TabsTrigger>
-            <TabsTrigger value="materials" className="gap-2">
-              <Package className="h-4 w-4" />
-              {t('print.tabs.materials')}
-            </TabsTrigger>
-            <TabsTrigger value="sizes" className="gap-2">
-              <Ruler className="h-4 w-4" />
-              {t('print.tabs.sizes')}
-            </TabsTrigger>
-            <TabsTrigger value="colors" className="gap-2">
-              <Palette className="h-4 w-4" />
-              {t('print.tabs.colors')}
-            </TabsTrigger>
-          </TabsList>
-
-          {/* Pricing Tab */}
-          <TabsContent value="pricing">
-            <Card className="overflow-hidden border-0">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-xl">{t('print.pricing.title')}</CardTitle>
-                <CardDescription>{t('print.pricing.description')}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="overflow-hidden rounded-2xl border border-border">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>{t('print.pricing.material')}</TableHead>
-                        {sizes.map((size) => (
-                          <TableHead key={size.id} className="text-center">
-                            {size.displayName}
-                          </TableHead>
-                        ))}
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {materials.map((material) => (
-                        <TableRow key={material.id}>
-                          <TableCell className="font-medium">
-                            {material.name}
-                          </TableCell>
-                          {sizes.map((size) => (
-                            <TableCell key={size.id} className="text-center">
-                              <div className="flex items-center justify-center gap-1">
-                                <span className="text-muted-foreground">$</span>
-                                <Input
-                                  type="number"
-                                  step="0.01"
-                                  min="0"
-                                  value={formatPrice(editedPricing[material.id]?.[size.id] || 0)}
-                                  onChange={(e) => handlePricingChange(material.id, size.id, e.target.value)}
-                                  className="w-24 text-center"
-                                />
-                              </div>
-                            </TableCell>
-                          ))}
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
+        {result && (
+          <p className={result === 'success' ? 'text-sm text-foreground' : 'text-sm text-destructive'} role={result === 'success' ? 'status' : 'alert'}>
+            {t(`pricing.${result}`)}
+          </p>
+        )}
+        {loading ? (
+          <div className="flex justify-center py-10"><Loader2 aria-label={t('refresh')} className="animate-spin" /></div>
+        ) : error ? (
+          result !== 'reloadError' && <p className="text-destructive" role="alert">{t('loadError')}</p>
+        ) : !rows.length || !sizes.length ? (
+          <p>{t('empty')}</p>
+        ) : (
+          <>
+            <div className="divide-y border-y">
+              {rows.map((row) => (
+                <div key={row.id} role="group" aria-labelledby={row.id} className="grid min-w-0 gap-3 py-5 lg:grid-cols-4 lg:items-center">
+                  <h3 id={row.id} className="font-semibold lg:mt-6">{row.name}</h3>
+                  <div className="grid min-w-0 gap-3 sm:grid-cols-3 lg:col-span-3">
+                    {row.cells.map(({ key, name, input, price }) => (
+                      <label key={key} className="grid min-w-0 grid-cols-2 items-center gap-2 text-sm text-muted-foreground sm:block">
+                        {name}
+                        <Input
+                          className="px-3 text-foreground tabular-nums sm:mt-1.5"
+                          disabled={saving}
+                          inputMode="decimal"
+                          value={input}
+                          aria-invalid={price === null}
+                          aria-describedby={price === null ? 'invalid-price' : undefined}
+                          onChange={(event) => {
+                            const value = event.currentTarget.value;
+                            setResult(null);
+                            setEdits((prior) => ({ ...prior, [key]: value }));
+                          }}
+                        />
+                      </label>
+                    ))}
+                  </div>
                 </div>
-
-                <div className="mt-4 flex flex-col items-end gap-2">
-                  <Button onClick={handleSavePricing} disabled={saving}>
-                    {saving ? (
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    ) : (
-                      <Save className="mr-2 h-4 w-4" />
-                    )}
-                    {t('print.pricing.save')}
-                  </Button>
-                  {saveResult && (
-                    <p
-                      className={saveResult === 'success' ? 'text-sm text-green-700 dark:text-green-400' : 'text-sm text-destructive'}
-                      role={saveResult === 'error' ? 'alert' : 'status'}
-                    >
-                      {t(`print.pricing.${saveResult}`)}
-                    </p>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          {/* Materials Tab */}
-          <TabsContent value="materials">
-            <Card className="overflow-hidden border-0">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-xl">{t('print.materials.title')}</CardTitle>
-                <CardDescription>{t('print.materials.description')}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="overflow-hidden rounded-2xl border border-border">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>{t('print.materials.name')}</TableHead>
-                        <TableHead>{t('print.materials.description')}</TableHead>
-                        <TableHead className="text-center">{t('print.materials.maxColors')}</TableHead>
-                        <TableHead className="text-center">{t('print.materials.estimatedDays')}</TableHead>
-                        <TableHead className="text-center">{t('print.materials.available')}</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {materials.map((material) => (
-                        <TableRow key={material.id}>
-                          <TableCell className="font-medium">
-                            <div>
-                              <p>{material.name}</p>
-                              <p className="text-sm text-muted-foreground">{material.nameZh}</p>
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <p className="text-sm">{material.description}</p>
-                          </TableCell>
-                          <TableCell className="text-center">{material.maxColors}</TableCell>
-                          <TableCell className="text-center">{material.estimatedDays} days</TableCell>
-                          <TableCell className="text-center">
-                            <Switch checked={material.available} disabled />
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-                <p className="mt-4 text-sm text-muted-foreground">
-                  {t('print.materials.editNote')}
-                </p>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          {/* Sizes Tab */}
-          <TabsContent value="sizes">
-            <Card className="overflow-hidden border-0">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-xl">{t('print.sizes.title')}</CardTitle>
-                <CardDescription>{t('print.sizes.description')}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="overflow-hidden rounded-2xl border border-border">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>{t('print.sizes.name')}</TableHead>
-                        <TableHead>{t('print.sizes.dimensions')}</TableHead>
-                        <TableHead className="text-center">{t('print.sizes.available')}</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {sizes.map((size) => (
-                        <TableRow key={size.id}>
-                          <TableCell className="font-medium">
-                            <div>
-                              <p>{size.displayName}</p>
-                              <p className="text-sm text-muted-foreground">{size.displayNameZh}</p>
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            {size.dimensions.x} × {size.dimensions.y} × {size.dimensions.z} cm
-                          </TableCell>
-                          <TableCell className="text-center">
-                            <Switch checked={size.available} disabled />
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-                <p className="mt-4 text-sm text-muted-foreground">
-                  {t('print.sizes.editNote')}
-                </p>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          {/* Colors Tab */}
-          <TabsContent value="colors">
-            <Card className="overflow-hidden border-0">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-xl">{t('print.colors.title')}</CardTitle>
-                <CardDescription>{t('print.colors.description')}</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
-                  {colors.map((color) => (
-                    <div
-                      key={color.id}
-                      className={`p-4 rounded-2xl border border-border ${color.available ? '' : 'opacity-50'}`}
-                    >
-                      <div
-                        className="w-full h-12 overflow-hidden rounded-2xl border border-border mb-2"
-                        style={{ backgroundColor: color.hex }}
-                      />
-                      <p className="text-sm font-medium">{color.name}</p>
-                      <p className="text-xs text-muted-foreground">{color.nameZh}</p>
-                      <p className="text-xs text-muted-foreground mt-1">{color.hex}</p>
-                    </div>
+              ))}
+            </div>
+            {invalid && <p id="invalid-price" role="alert" className="text-sm text-destructive">{t('pricing.invalid')}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+              {!!Object.keys(edits).length && (
+                <Button variant="ghost" disabled={saving} onClick={() => { setEdits({}); setResult(null); }}>
+                  {t('pricing.discard')}
+                </Button>
+              )}
+              <Button disabled={saving || invalid || !changes.length || result === 'conflict'} onClick={() => setReviewing(true)}>
+                {t('pricing.review', { count: changes.length })}
+              </Button>
+            </div>
+            {reviewing && (
+              <ConfirmChange
+                title={t('pricing.confirm')}
+                action={t('pricing.save')}
+                saving={saving}
+                onDismiss={() => setReviewing(false)}
+                onConfirm={save}
+              >
+                <ul className="divide-y text-sm">
+                  {changes.map(({ key, current, price, material, name }) => (
+                    <li key={key} className="flex flex-wrap justify-between gap-2 py-3">
+                      <span>{rows.find((row) => row.id === material)?.name} · {name}</span>
+                      <span className="font-medium tabular-nums">
+                        {Number.isInteger(current) ? formatOrderAmount(current, 'USD', locale) : '—'} → {price ? formatOrderAmount(price, 'USD', locale) : t('pricing.disabled')}
+                      </span>
+                    </li>
                   ))}
+                </ul>
+              </ConfirmChange>
+            )}
+          </>
+        )}
+      </section>
+      {!loading && !error && (
+        <section className="divide-y rounded-3xl border bg-card px-5 py-2 sm:px-7">
+          <h2 className="py-4 text-lg font-semibold">{t('catalog')}</h2>
+          <details>
+            <summary className="cursor-pointer py-4 font-medium">{t('tabs.materials')} ({rows.length})</summary>
+            <dl className="grid gap-4 pb-5 sm:grid-cols-3">
+              {rows.map((row) => (
+                <div key={row.id} className="text-sm">
+                  <dt className="font-medium">{row.name}</dt>
+                  <dd className="my-1 text-muted-foreground">{row.description}</dd>
+                  <dd>{t('colorsCount', { count: row.maxColors })} · {t('days', { count: row.estimatedDays })}</dd>
                 </div>
-                <p className="mt-4 text-sm text-muted-foreground">
-                  {t('print.colors.editNote')}
-                </p>
-              </CardContent>
-            </Card>
-          </TabsContent>
-        </Tabs>
-      </main>
+              ))}
+            </dl>
+          </details>
+          <details>
+            <summary className="cursor-pointer py-4 font-medium">{t('tabs.sizes')} ({sizes.length})</summary>
+            <dl className="grid gap-4 pb-5 sm:grid-cols-3">
+              {sizes.map(({ id, displayName, displayNameZh, dimensions }) => (
+                <div key={id} className="text-sm">
+                  <dt className="font-medium">{zh ? displayNameZh : displayName}</dt>
+                  <dd className="mt-1 text-muted-foreground">{dimensions.x} × {dimensions.y} × {dimensions.z} cm</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+          <details>
+            <summary className="cursor-pointer py-4 font-medium">{t('tabs.colors')} ({colors.length})</summary>
+            <ul className="grid grid-cols-2 gap-3 pb-5 sm:grid-cols-4 lg:grid-cols-6">
+              {colors.map(({ id, name, nameZh, hex }) => (
+                <li key={id} className="flex items-center gap-2 text-sm">
+                  <span className="size-8 shrink-0 rounded-full border" style={{ backgroundColor: hex }} />
+                  <span>{zh ? nameZh : name}<span className="block text-xs text-muted-foreground">{hex}</span></span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        </section>
+      )}
     </div>
-  );
-}
-
-export default function PrintSettingsPage() {
-  return (
-    <AdminGuard>
-      <PrintSettingsContent />
-    </AdminGuard>
   );
 }
