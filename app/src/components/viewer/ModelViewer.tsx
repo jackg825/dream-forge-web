@@ -10,7 +10,7 @@ import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import type { ViewMode } from '@/types';
 import type { LightingState } from '@/types/lighting';
 import { SceneLighting } from './SceneLighting';
-import { createPreviewScene } from '@/lib/preview-scene';
+import { usePreviewScene } from './usePreviewScene';
 
 export interface ModelRotation {
   x: number;
@@ -40,6 +40,19 @@ interface ModelViewerProps {
 type ModelProps = Pick<ModelViewerProps, 'viewMode' | 'rotation' | 'autoOrient'>;
 type SourceProps = ModelProps & { url: string };
 
+function modelType(url: string) {
+  const path = url.split(/[?#]/, 1)[0].toLowerCase();
+  return path.endsWith('.fbx') ? 'fbx' : path.endsWith('.stl') ? 'stl' : 'gltf';
+}
+
+export function clearModelCache(url: string) {
+  switch (modelType(url)) {
+    case 'fbx': return useLoader.clear(FBXLoader, url);
+    case 'stl': return useLoader.clear(STLLoader, url);
+    case 'gltf': return useGLTF.clear(url);
+  }
+}
+
 function GLBModel({ url, ...props }: SourceProps) {
   const { scene } = useGLTF(url);
   return <LoadedModel group={scene} {...props} />;
@@ -59,26 +72,15 @@ function LoadedModel({
   group, geometry, rotation, autoOrient, viewMode = 'clay',
 }: ModelProps & { group?: THREE.Group; geometry?: THREE.BufferGeometry }) {
   const { x = 0, y = 0, z = 0 } = rotation ?? {};
-  const preview = useMemo(() => {
-    // Generated files retain the studio's 30° presentation angle. Apply it
-    // once to the wrapper so switching modes never rotates the source again.
-    const pose = new THREE.Euler(
-      THREE.MathUtils.degToRad(x),
-      THREE.MathUtils.degToRad(y + (autoOrient ? 30 : 0)),
-      THREE.MathUtils.degToRad(z),
-    );
-    return createPreviewScene(geometry ?? null, group ?? null, pose);
-  }, [geometry, group, autoOrient, x, y, z]);
-
-  useEffect(() => () => preview.dispose(), [preview]);
-  useEffect(() => preview.setDisplay(viewMode, null), [preview, viewMode]);
+  const pose = useMemo(() => new THREE.Euler(
+    THREE.MathUtils.degToRad(x),
+    THREE.MathUtils.degToRad(y + (autoOrient ? 30 : 0)),
+    THREE.MathUtils.degToRad(z),
+  ), [autoOrient, x, y, z]);
+  const { root } = usePreviewScene(geometry ?? null, group ?? null, viewMode, { rotation: pose });
 
   // The generated viewer places its ground plane at -1.5 instead of -1.
-  return (
-    <group scale={1.5}>
-      <primitive object={preview.object} dispose={null} />
-    </group>
-  );
+  return <group ref={root} scale={1.5} dispose={null} />;
 }
 
 /**
@@ -213,8 +215,7 @@ export const ModelViewer = forwardRef<ModelViewerRef, ModelViewerProps>(
       },
     }));
 
-    const fileName = modelUrl.split(/[?#]/, 1)[0].toLowerCase();
-    const Model = fileName.endsWith('.fbx') ? FBXModel : fileName.endsWith('.stl') ? STLModel : GLBModel;
+    const Model = { fbx: FBXModel, stl: STLModel, gltf: GLBModel }[modelType(modelUrl)];
 
     return (
       <div className="w-full h-full rounded-lg overflow-hidden">

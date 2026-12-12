@@ -177,7 +177,7 @@ export default function PreviewPage() {
                   ))}
                 </div>
                 <div className={isFullscreen ? 'min-h-0 flex-1' : 'h-[clamp(300px,50dvh,500px)]'}>
-                  <TranslatedModelViewerErrorBoundary key={model.info.fileName}>
+                  <TranslatedModelViewerErrorBoundary key={model.group?.uuid ?? model.geometry?.uuid}>
                     <PreviewViewer
                       geometry={model.geometry}
                       group={model.group}

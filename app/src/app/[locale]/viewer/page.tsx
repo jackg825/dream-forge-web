@@ -13,6 +13,7 @@ import { useARLaunch } from '@/hooks/useARLaunch';
 import { cn } from '@/lib/utils';
 import { LoadingSpinner } from '@/components/viewer/LoadingSpinner';
 import { useJob, useJobStatusPolling } from '@/hooks/useJobs';
+import { refreshJobUrls } from '@/lib/refresh-job-urls';
 import { Link, useRouter } from '@/i18n/navigation';
 import { deferStateUpdate } from '@/lib/defer-state-update';
 import { Card, CardContent } from '@/components/ui/card';
@@ -75,7 +76,24 @@ function JobViewer({ jobId }: { jobId: string | null }) {
   }, []);
 
   // Only model formats supported by the viewer are passed to Three.js.
-  const modelUrl = job?.outputModelUrl ?? '';
+  const [retryUrl, setRetryUrl] = useState<{ source: string; url: string } | null>(null);
+  const sourceUrl = job?.outputModelUrl ?? '';
+  const modelUrl = retryUrl?.source === sourceUrl ? retryUrl.url : sourceUrl;
+
+  async function retryModel() {
+    if (!job) return;
+    // The loader caches rejected requests. Evict the failing key even if
+    // signing returns the same URL or the refresh service is unavailable.
+    const { clearModelCache } = await import('@/components/viewer/ModelViewer');
+    clearModelCache(modelUrl);
+    try {
+      const { outputModelUrl } = await refreshJobUrls(job);
+      if (outputModelUrl) setRetryUrl({ source: sourceUrl, url: outputModelUrl });
+    } catch (error) {
+      console.warn('Could not refresh model URL, retrying the current link:', error);
+    }
+  }
+
   const canPreview = /\.(glb|gltf|fbx|stl)(?:$|[?#])/i.test(modelUrl);
 
   const hasTextures = /\.(glb|gltf|fbx)(?:$|[?#])/i.test(modelUrl);
@@ -289,7 +307,7 @@ function JobViewer({ jobId }: { jobId: string | null }) {
                 )}
               >
                 <div className="min-h-0 flex-1">
-                  <TranslatedModelViewerErrorBoundary key={modelUrl}>
+                  <TranslatedModelViewerErrorBoundary key={modelUrl} onRetry={retryModel}>
                     <ModelViewer
                       ref={modelViewerRef}
                       modelUrl={modelUrl}

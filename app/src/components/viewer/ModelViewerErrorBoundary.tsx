@@ -11,11 +11,12 @@ interface Props {
   urlExpiredMessage?: string;
   loadErrorMessage?: string;
   retryLabel?: string;
-  onRetry?: () => void;
+  onRetry?: () => void | Promise<void>;
 }
 
 interface State {
   hasError: boolean;
+  retrying: boolean;
   error: Error | null;
 }
 
@@ -27,20 +28,27 @@ interface State {
 export class ModelViewerErrorBoundary extends Component<Props, State> {
   constructor(props: Props) {
     super(props);
-    this.state = { hasError: false, error: null };
+    this.state = { hasError: false, error: null, retrying: false };
   }
 
   static getDerivedStateFromError(error: Error): State {
-    return { hasError: true, error };
+    return { hasError: true, error, retrying: false };
   }
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     console.error('ModelViewer Error:', error, errorInfo);
   }
 
-  handleRetry = () => {
-    this.setState({ hasError: false, error: null });
-    this.props.onRetry?.();
+  handleRetry = async () => {
+    if (this.state.retrying) return;
+    this.setState({ retrying: true });
+    try {
+      await this.props.onRetry?.();
+      this.setState({ hasError: false, error: null, retrying: false });
+    } catch (error) {
+      console.error('Model retry failed:', error);
+      this.setState({ retrying: false });
+    }
   };
 
   render() {
@@ -70,9 +78,11 @@ export class ModelViewerErrorBoundary extends Component<Props, State> {
             <Button
               variant="outline"
               size="sm"
+              disabled={this.state.retrying}
+              aria-busy={this.state.retrying}
               onClick={this.handleRetry}
             >
-              <RefreshCw className="h-4 w-4 mr-2" />
+              <RefreshCw className={this.state.retrying ? "size-4 animate-spin" : "size-4"} />
               {retryLabel}
             </Button>
           </div>
@@ -93,7 +103,7 @@ export function TranslatedModelViewerErrorBoundary({
   onRetry,
 }: {
   children: ReactNode;
-  onRetry?: () => void;
+  onRetry?: () => void | Promise<void>;
 }) {
   const t = useTranslations('viewer.errorBoundary');
 

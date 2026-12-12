@@ -1,13 +1,14 @@
 'use client';
 
-import { useRef, useEffect, useMemo, type ComponentRef } from 'react';
+import { useRef, useEffect, type ComponentRef } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls, Grid, GizmoHelper, GizmoViewport } from '@react-three/drei';
 import * as THREE from 'three';
 import type { ClippingAxis } from './ClippingPlaneControls';
 import type { LightingState } from '@/types/lighting';
 import { SceneLighting } from '@/components/viewer/SceneLighting';
-import { createPreviewScene, getPreviewClippingPlane, getPreviewCamera, type PreviewCameraView, type PreviewDisplayMode } from '@/lib/preview-scene';
+import { usePreviewScene } from '@/components/viewer/usePreviewScene';
+import { getPreviewCamera, type PreviewCameraView, type PreviewDisplayMode } from '@/lib/preview-scene';
 
 interface PreviewViewerProps {
   geometry: THREE.BufferGeometry | null;
@@ -36,32 +37,34 @@ function PreviewScene({
   clippingPosition = 50, clippingInverted = false, cameraView = 'perspective',
   cameraResetKey = 0, autoRotate = false, viewMode = 'textured', onOrbitStart,
 }: PreviewViewerProps) {
-  const { gl, camera, size } = useThree();
+  const { gl, camera, get } = useThree();
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
-  const scene = useMemo(() => createPreviewScene(geometry, group), [geometry, group]);
-  const plane = useMemo(() => clippingEnabled
-    ? getPreviewClippingPlane(scene.bounds, clippingAxis, clippingPosition, clippingInverted)
-    : null, [scene, clippingEnabled, clippingAxis, clippingPosition, clippingInverted]);
+  const { root, scene } = usePreviewScene(geometry, group, viewMode, {
+    clippingAxis: clippingEnabled ? clippingAxis : undefined, clippingPosition, clippingInverted,
+  });
 
-  useEffect(() => () => scene.dispose(), [scene]);
   useEffect(() => {
     setLocalClipping(gl, clippingEnabled);
-    scene.setDisplay(viewMode, plane);
     return () => { setLocalClipping(gl, false); };
-  }, [gl, scene, clippingEnabled, plane, viewMode]);
+  }, [gl, clippingEnabled]);
 
   useEffect(() => {
-    const pose = getPreviewCamera(scene.bounds, cameraView, size.width / size.height);
+    if (!scene.current) return;
+    // Read the current viewport only for a new model or an explicit camera
+    // choice. Resizing must not discard a manual orbit, pan or zoom.
+    const { width, height } = get().size;
+    const aspect = width > 0 && height > 0 ? width / height : 1;
+    const pose = getPreviewCamera(scene.current.bounds, cameraView, aspect);
     camera.position.copy(pose.position);
     camera.up.copy(pose.up);
     camera.lookAt(pose.target);
     controls.current?.target.copy(pose.target);
     controls.current?.update();
-  }, [camera, scene, cameraView, cameraResetKey, size.width, size.height]);
+  }, [camera, scene, cameraView, cameraResetKey, geometry, group, get]);
 
   return (
     <>
-      <primitive object={scene.object} dispose={null} />
+      <group ref={root} dispose={null} />
       <OrbitControls
         ref={controls}
         makeDefault
