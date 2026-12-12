@@ -1,158 +1,97 @@
 'use client';
 
-import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import {
-  Box,
-  Palette,
-  Clock,
-  CheckCircle,
-  AlertCircle,
-  Loader2,
-} from 'lucide-react';
-import { useTranslations } from 'next-intl';
-import type { AdminPipeline, PipelineStatus } from '@/types';
-import { ProviderBadge } from '@/components/ui/provider-badge';
+import { useFormatter, useTranslations } from 'next-intl';
+import { AlertCircle, Box, CheckCircle2, ChevronRight, Clock, Loader2, Palette } from 'lucide-react';
 import { FillImage } from '@/components/ui/fill-image';
+import { cn } from '@/lib/utils';
+import { PROVIDER_OPTIONS, type AdminPipeline, type PipelineStatus } from '@/types';
 
-interface AdminPipelineCardProps {
-  pipeline: AdminPipeline;
-  onClick?: () => void;
+export const STATUS_LABELS = {
+  draft: 'draft',
+  'batch-queued': 'batchQueued',
+  'batch-processing': 'batchProcessing',
+  'generating-images': 'generatingImages',
+  'images-ready': 'imagesReady',
+  'generating-mesh': 'generatingMesh',
+  'mesh-ready': 'meshReady',
+  'generating-texture': 'generatingTexture',
+  completed: 'completed',
+  failed: 'failed',
+} as const satisfies Record<PipelineStatus, string>;
+
+export function isGenerating(status: PipelineStatus) {
+  return status.startsWith('generating-') || status.startsWith('batch-');
 }
 
-// Status icon and variant configuration (labels come from translations)
-const STATUS_CONFIG: Record<
-  PipelineStatus,
-  { labelKey: string; icon: typeof Box; variant: 'default' | 'secondary' | 'destructive' | 'outline' }
-> = {
-  draft: { labelKey: 'draft', icon: Clock, variant: 'secondary' },
-  'batch-queued': { labelKey: 'batchQueued', icon: Clock, variant: 'secondary' },
-  'batch-processing': { labelKey: 'batchProcessing', icon: Loader2, variant: 'default' },
-  'generating-images': { labelKey: 'generatingImages', icon: Loader2, variant: 'default' },
-  'images-ready': { labelKey: 'imagesReady', icon: CheckCircle, variant: 'secondary' },
-  'generating-mesh': { labelKey: 'generatingMesh', icon: Loader2, variant: 'default' },
-  'mesh-ready': { labelKey: 'meshReady', icon: Box, variant: 'secondary' },
-  'generating-texture': { labelKey: 'generatingTexture', icon: Loader2, variant: 'default' },
-  completed: { labelKey: 'completed', icon: CheckCircle, variant: 'default' },
-  failed: { labelKey: 'failed', icon: AlertCircle, variant: 'destructive' },
-};
-
-function formatDate(dateStr: string | null): string {
-  if (!dateStr) return '—';
-  return new Intl.DateTimeFormat('zh-TW', {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(dateStr));
+export function PipelineStatusLabel({ status }: { status: PipelineStatus }) {
+  const t = useTranslations('adminStatus');
+  const busy = isGenerating(status);
+  const Icon = busy ? Loader2 : status === 'failed' ? AlertCircle : status === 'draft' ? Clock : CheckCircle2;
+  return (
+    <span className={cn(
+      'inline-flex items-center gap-1.5 text-xs font-medium',
+      status === 'failed' && 'text-destructive',
+      status === 'draft' && 'text-muted-foreground',
+      busy && 'text-accent-foreground',
+    )}>
+      <Icon className={cn('size-3.5 shrink-0', busy && 'motion-safe:animate-spin')} aria-hidden />
+      {t(STATUS_LABELS[status])}
+    </span>
+  );
 }
 
-export function AdminPipelineCard({ pipeline, onClick }: AdminPipelineCardProps) {
+export function totalCredits({ creditsCharged }: AdminPipeline) {
+  return (creditsCharged.views ?? 0) + (creditsCharged.mesh ?? 0) + (creditsCharged.texture ?? 0);
+}
+
+export function AdminPipelineCard({ pipeline, onClick }: { pipeline: AdminPipeline; onClick: () => void }) {
   const t = useTranslations();
-  const statusConfig = STATUS_CONFIG[pipeline.status] || STATUS_CONFIG.draft;
-  const StatusIcon = statusConfig.icon;
-  const statusLabel = t(`adminStatus.${statusConfig.labelKey}`);
-
-  // Get preview image (first input image or first generated mesh image)
-  const previewImage =
-    pipeline.inputImages[0]?.url ||
-    pipeline.meshImages?.front?.url ||
-    null;
-
-  // Determine if pipeline is in progress
-  const isProcessing =
-    pipeline.status === 'batch-queued' ||
-    pipeline.status === 'batch-processing' ||
-    pipeline.status === 'generating-images' ||
-    pipeline.status === 'generating-mesh' ||
-    pipeline.status === 'generating-texture';
-
-  // Calculate total credits used
-  const totalCredits = pipeline.creditsCharged.mesh + pipeline.creditsCharged.texture;
+  const format = useFormatter();
+  const image = pipeline.inputImages[0]?.url || pipeline.meshImages?.front?.url;
+  const { provider } = pipeline.settings;
+  const preview = pipeline.adminPreview;
+  const processing = preview?.taskStatus === 'pending' || preview?.taskStatus === 'processing';
+  const hasPreview = preview?.meshUrl || Object.keys(preview?.meshImages ?? {}).length > 0;
 
   return (
-    <Card
-      className="overflow-hidden hover:shadow-md transition-shadow cursor-pointer"
+    <button
+      type="button"
       onClick={onClick}
+      className="group grid w-full grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-4 text-left transition-colors hover:bg-muted/60 focus-visible:z-10 focus-visible:outline-offset-[-3px] lg:grid-cols-[3.5rem_minmax(0,1fr)_10rem_9rem_8rem_5rem_1rem] lg:gap-4 lg:px-6"
     >
-      {/* Preview image */}
-      <div className="aspect-square bg-black relative">
-        {previewImage ? (
-          <FillImage
-            src={previewImage}
-            alt="Pipeline preview"
-            className="object-contain"
-            sizes="(min-width: 768px) 240px, 100vw"
-          />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center">
-            <Box className="h-12 w-12 text-muted-foreground/30" />
-          </div>
+      <span className="relative row-span-2 grid aspect-square place-items-center overflow-hidden rounded-xl border bg-muted lg:row-auto">
+        {image ? <FillImage src={image} alt="" sizes="56px" className="object-cover" /> :
+          <Box aria-hidden className="size-6 text-muted-foreground" />}
+      </span>
+      <span className="min-w-0">
+        <span className="block truncate text-sm font-medium">{pipeline.userDisplayName}</span>
+        <span className="block truncate text-xs text-muted-foreground">{pipeline.userEmail}</span>
+        {(processing || hasPreview) && (
+          <span className="block truncate text-xs font-medium text-accent-foreground">
+            {processing ? t('adminPipeline.processing') : t('adminPipeline.pending')}
+          </span>
         )}
-
-        {/* Provider badge - top-left */}
-        <div className="absolute top-2 left-2">
-          <ProviderBadge provider={pipeline.settings.provider} />
-        </div>
-
-        {/* Status badge overlay */}
-        <div className="absolute top-2 right-2">
-          <Badge variant={statusConfig.variant} className="gap-1">
-            <StatusIcon
-              className={`h-3 w-3 ${isProcessing ? 'animate-spin' : ''}`}
-            />
-            {statusLabel}
-          </Badge>
-        </div>
-
-        {/* Model type indicators */}
-        <div className="absolute bottom-2 left-2 flex gap-1">
-          {pipeline.meshUrl && (
-            <Badge variant="secondary" className="gap-1 text-xs">
-              <Box className="h-3 w-3" />
-              {t('selectors.mesh')}
-            </Badge>
-          )}
-          {pipeline.texturedModelUrl && (
-            <Badge variant="secondary" className="gap-1 text-xs">
-              <Palette className="h-3 w-3" />
-              {t('selectors.texture')}
-            </Badge>
-          )}
-        </div>
-      </div>
-
-      <CardContent className="p-4">
-        {/* User info */}
-        <div className="flex items-center gap-2 mb-3">
-          <Avatar className="h-6 w-6">
-            <AvatarImage src={pipeline.userPhotoURL || undefined} />
-            <AvatarFallback className="text-xs">
-              {pipeline.userDisplayName?.[0] || '?'}
-            </AvatarFallback>
-          </Avatar>
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium truncate">{pipeline.userDisplayName}</p>
-            <p className="text-xs text-muted-foreground truncate">{pipeline.userEmail}</p>
-          </div>
-        </div>
-
-        {/* Date and credits */}
-        <div className="flex items-center justify-between text-sm text-muted-foreground">
-          <span>{formatDate(pipeline.createdAt)}</span>
-          {totalCredits > 0 && (
-            <span>{totalCredits} {t('pipeline.credits.points')}</span>
-          )}
-        </div>
-
-        {/* Error message */}
-        {pipeline.status === 'failed' && pipeline.error && (
-          <p className="text-xs text-destructive mt-2 line-clamp-2">
-            {pipeline.error}
-          </p>
-        )}
-      </CardContent>
-    </Card>
+        {pipeline.status === 'failed' && pipeline.error &&
+          <span className="block truncate text-xs text-destructive">{pipeline.error}</span>}
+      </span>
+      <span className="col-start-2 row-start-2 flex flex-wrap items-center gap-x-3 gap-y-1 lg:col-auto lg:row-auto">
+        <PipelineStatusLabel status={pipeline.status} />
+        <span className="text-xs text-muted-foreground lg:hidden">
+          {t('adminPipeline.credits', { count: totalCredits(pipeline) })}
+        </span>
+      </span>
+      <span className="hidden items-center gap-1.5 text-xs lg:flex">
+        {pipeline.texturedModelUrl ? <Palette className="size-4" aria-label={t('selectors.texture')} /> :
+          pipeline.meshUrl && <Box className="size-4" aria-label={t('selectors.mesh')} />}
+        {provider ? PROVIDER_OPTIONS[provider]?.label : '—'}
+      </span>
+      <span className="hidden text-xs tabular-nums text-muted-foreground lg:block">
+        {pipeline.createdAt ? format.dateTime(new Date(pipeline.createdAt), {
+          month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+        }) : '—'}
+      </span>
+      <span className="hidden text-right text-sm tabular-nums lg:block">{totalCredits(pipeline)}</span>
+      <ChevronRight aria-hidden className="col-start-3 row-span-2 row-start-1 size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 lg:col-auto lg:row-auto" />
+    </button>
   );
 }

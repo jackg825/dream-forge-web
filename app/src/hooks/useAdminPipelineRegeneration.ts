@@ -1,412 +1,104 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '@/lib/firebase';
-import type {
-  AdminPreview,
-  PipelineMeshAngle,
-  PipelineProcessedImage,
-  ModelProvider,
-  ProviderOptions,
-  DownloadFile,
-} from '@/types';
+import type { AdminPipeline, ModelProvider, PipelineMeshAngle } from '@/types';
 
-type PreviewStatus = 'idle' | 'generating' | 'processing' | 'ready' | 'confirming' | 'failed';
+export type PreviewAction =
+  | { kind: 'image'; angle: PipelineMeshAngle; hint: string }
+  | { kind: 'mesh'; provider: ModelProvider }
+  | { kind: 'confirm' | 'reject'; angle?: PipelineMeshAngle; expectedStoragePath: string };
 
-interface UseAdminPipelineRegenerationReturn {
-  // State
-  isRegenerating: boolean;
-  previewStatus: PreviewStatus;
-  previewData: AdminPreview | null;
-  error: string | null;
-
-  // Image regeneration
-  regenerateImage: (
-    pipelineId: string,
-    viewType: 'mesh',
-    angle: PipelineMeshAngle,
-    hint?: string
-  ) => Promise<PipelineProcessedImage | null>;
-
-  // Mesh regeneration
-  regenerateMesh: (
-    pipelineId: string,
-    provider: ModelProvider,
-    providerOptions?: ProviderOptions
-  ) => Promise<{ taskId: string; provider: ModelProvider } | null>;
-
-  // Check preview status (for mesh)
-  checkPreviewStatus: (pipelineId: string) => Promise<{
-    status: string;
-    progress?: number;
-    meshUrl?: string;
-    downloadFiles?: DownloadFile[];
-    error?: string;
-  } | null>;
-
-  // Confirm/Reject
-  confirmPreview: (
-    pipelineId: string,
-    targetField: 'meshImages' | 'mesh',
-    angle?: string
-  ) => Promise<boolean>;
-
-  rejectPreview: (
-    pipelineId: string,
-    targetField: 'meshImages' | 'mesh' | 'all',
-    angle?: string
-  ) => Promise<boolean>;
-
-  // Utilities
-  clearError: () => void;
-  setPreviewData: (data: AdminPreview | null) => void;
-}
-
-// Response types for Cloud Functions
-interface RegenerateImageResponse {
-  success: boolean;
-  viewType: 'mesh';
-  angle: string;
-  previewImage: PipelineProcessedImage;
-}
-
-interface StartMeshResponse {
-  success: boolean;
-  taskId: string;
-  provider: ModelProvider;
-}
-
-interface CheckPreviewStatusResponse {
-  success: boolean;
-  status: string;
-  progress?: number;
-  meshUrl?: string;
-  downloadFiles?: DownloadFile[];
-  error?: string;
-  preview?: AdminPreview;
-}
-
-interface ConfirmPreviewResponse {
-  success: boolean;
-  confirmedField: string;
-}
-
-interface RejectPreviewResponse {
-  success: boolean;
-  rejectedField: string;
-}
-
-export function useAdminPipelineRegeneration(): UseAdminPipelineRegenerationReturn {
-  const [isRegenerating, setIsRegenerating] = useState(false);
-  const [previewStatus, setPreviewStatus] = useState<PreviewStatus>('idle');
-  const [previewData, setPreviewData] = useState<AdminPreview | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const regenerateImage = useCallback(async (
-    pipelineId: string,
-    viewType: 'mesh',
-    angle: PipelineMeshAngle,
-    hint?: string
-  ): Promise<PipelineProcessedImage | null> => {
-    if (!functions) {
-      setError('Firebase not initialized');
-      return null;
-    }
-
-    setIsRegenerating(true);
-    setPreviewStatus('generating');
-    setError(null);
-
-    try {
-      const adminRegenerateFunc = httpsCallable<
-        { pipelineId: string; viewType: string; angle: string; hint?: string },
-        RegenerateImageResponse
-      >(functions, 'adminRegeneratePipelineImage');
-
-      const result = await adminRegenerateFunc({
-        pipelineId,
-        viewType,
-        angle,
-        hint,
-      });
-
-      if (result.data.success) {
-        // Update local preview data
-        setPreviewData((prev) => {
-          const updated = { ...prev } as AdminPreview;
-          updated.meshImages = {
-            ...updated.meshImages,
-            [angle]: result.data.previewImage,
-          };
-          return updated;
-        });
-        setPreviewStatus('ready');
-        return result.data.previewImage;
-      }
-
-      setPreviewStatus('idle');
-      return null;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Image regeneration failed';
-      setError(message);
-      setPreviewStatus('failed');
-      console.error('Error regenerating image:', err);
-      return null;
-    } finally {
-      setIsRegenerating(false);
-    }
-  }, []);
-
-  const regenerateMesh = useCallback(async (
-    pipelineId: string,
-    provider: ModelProvider,
-    providerOptions?: ProviderOptions
-  ): Promise<{ taskId: string; provider: ModelProvider } | null> => {
-    if (!functions) {
-      setError('Firebase not initialized');
-      return null;
-    }
-
-    setIsRegenerating(true);
-    setPreviewStatus('generating');
-    setError(null);
-
-    try {
-      const adminStartMeshFunc = httpsCallable<
-        { pipelineId: string; provider: ModelProvider; providerOptions?: ProviderOptions },
-        StartMeshResponse
-      >(functions, 'adminStartPipelineMesh');
-
-      const result = await adminStartMeshFunc({
-        pipelineId,
-        provider,
-        providerOptions,
-      });
-
-      if (result.data.success) {
-        setPreviewData((prev) => ({
-          ...prev,
-          provider: result.data.provider,
-          taskId: result.data.taskId,
-          taskStatus: 'pending',
-        }));
-        setPreviewStatus('processing');
-        return {
-          taskId: result.data.taskId,
-          provider: result.data.provider,
-        };
-      }
-
-      setPreviewStatus('idle');
-      return null;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Mesh regeneration failed';
-      setError(message);
-      setPreviewStatus('failed');
-      console.error('Error regenerating mesh:', err);
-      return null;
-    } finally {
-      setIsRegenerating(false);
-    }
-  }, []);
-
-  const checkPreviewStatus = useCallback(async (pipelineId: string) => {
-    if (!functions) {
-      setError('Firebase not initialized');
-      return null;
-    }
-
-    try {
-      const checkStatusFunc = httpsCallable<
-        { pipelineId: string },
-        CheckPreviewStatusResponse
-      >(functions, 'adminCheckPreviewStatus');
-
-      const result = await checkStatusFunc({ pipelineId });
-
-      if (result.data.success) {
-        if (result.data.status === 'completed') {
-          setPreviewData((prev) => ({
-            ...prev,
-            meshUrl: result.data.meshUrl,
-            meshDownloadFiles: result.data.downloadFiles,
-            taskStatus: 'completed',
-          }));
-          setPreviewStatus('ready');
-        } else if (result.data.status === 'failed') {
-          setPreviewStatus('failed');
-          setError(result.data.error || 'Mesh generation failed');
-        } else if (result.data.status === 'processing') {
-          setPreviewStatus('processing');
-        }
-
-        return {
-          status: result.data.status,
-          progress: result.data.progress,
-          meshUrl: result.data.meshUrl,
-          downloadFiles: result.data.downloadFiles,
-          error: result.data.error,
-        };
-      }
-
-      return null;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Status check failed';
-      setError(message);
-      console.error('Error checking preview status:', err);
-      return null;
-    }
-  }, []);
-
-  const confirmPreview = useCallback(async (
-    pipelineId: string,
-    targetField: 'meshImages' | 'mesh',
-    angle?: string
-  ): Promise<boolean> => {
-    if (!functions) {
-      setError('Firebase not initialized');
-      return false;
-    }
-
-    setPreviewStatus('confirming');
-    setError(null);
-
-    try {
-      const confirmFunc = httpsCallable<
-        { pipelineId: string; targetField: string; angle?: string },
-        ConfirmPreviewResponse
-      >(functions, 'adminConfirmPreview');
-
-      const result = await confirmFunc({
-        pipelineId,
-        targetField,
-        angle,
-      });
-
-      if (result.data.success) {
-        // Clear the confirmed preview data
-        setPreviewData((prev) => {
-          if (!prev) return null;
-          const updated = { ...prev };
-
-          if (targetField === 'meshImages' && angle) {
-            if (updated.meshImages) {
-              delete updated.meshImages[angle as PipelineMeshAngle];
-            }
-          } else if (targetField === 'mesh') {
-            delete updated.meshUrl;
-            delete updated.meshStoragePath;
-            delete updated.meshDownloadFiles;
-            delete updated.taskId;
-            delete updated.taskStatus;
-            delete updated.provider;
-          }
-
-          // Check if preview is now empty
-          const hasContent =
-            (updated.meshImages && Object.keys(updated.meshImages).length > 0) ||
-            updated.meshUrl;
-
-          return hasContent ? updated : null;
-        });
-
-        setPreviewStatus('idle');
-        return true;
-      }
-
-      setPreviewStatus('ready');
-      return false;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Confirm failed';
-      setError(message);
-      setPreviewStatus('ready');
-      console.error('Error confirming preview:', err);
-      return false;
-    }
-  }, []);
-
-  const rejectPreview = useCallback(async (
-    pipelineId: string,
-    targetField: 'meshImages' | 'mesh' | 'all',
-    angle?: string
-  ): Promise<boolean> => {
-    if (!functions) {
-      setError('Firebase not initialized');
-      return false;
-    }
-
-    setError(null);
-
-    try {
-      const rejectFunc = httpsCallable<
-        { pipelineId: string; targetField: string; angle?: string },
-        RejectPreviewResponse
-      >(functions, 'adminRejectPreview');
-
-      const result = await rejectFunc({
-        pipelineId,
-        targetField,
-        angle,
-      });
-
-      if (result.data.success) {
-        if (targetField === 'all') {
-          setPreviewData(null);
-        } else {
-          setPreviewData((prev) => {
-            if (!prev) return null;
-            const updated = { ...prev };
-
-            if (targetField === 'meshImages' && angle) {
-              if (updated.meshImages) {
-                delete updated.meshImages[angle as PipelineMeshAngle];
-              }
-            } else if (targetField === 'mesh') {
-              delete updated.meshUrl;
-              delete updated.meshStoragePath;
-              delete updated.meshDownloadFiles;
-              delete updated.taskId;
-              delete updated.taskStatus;
-              delete updated.provider;
-            }
-
-            const hasContent =
-              (updated.meshImages && Object.keys(updated.meshImages).length > 0) ||
-              updated.meshUrl;
-
-            return hasContent ? updated : null;
-          });
-        }
-
-        setPreviewStatus('idle');
-        return true;
-      }
-
-      return false;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Reject failed';
-      setError(message);
-      console.error('Error rejecting preview:', err);
-      return false;
-    }
-  }, []);
-
-  const clearError = useCallback(() => {
-    setError(null);
-  }, []);
-
-  return {
-    isRegenerating,
-    previewStatus,
-    previewData,
-    error,
-    regenerateImage,
-    regenerateMesh,
-    checkPreviewStatus,
-    confirmPreview,
-    rejectPreview,
-    clearError,
-    setPreviewData,
+async function submitPreview(pipelineId: string, action: PreviewAction) {
+  const request = async (name: string, fields: Record<string, string>) => {
+    if (!functions) throw new Error('Firebase not initialized');
+    const call = httpsCallable<Record<string, string>, { success: boolean }>(
+      functions, name, { timeout: 185_000 }
+    );
+    const { data } = await call({ pipelineId, ...fields });
+    if (!data.success) throw new Error('Preview operation failed');
   };
+
+  switch (action.kind) {
+    case 'image':
+      return request('adminRegeneratePipelineImage', {
+        viewType: 'mesh', angle: action.angle, ...(action.hint && { hint: action.hint }),
+      });
+    case 'mesh':
+      return request('adminStartPipelineMesh', { provider: action.provider });
+    case 'confirm':
+    case 'reject':
+      return request(action.kind === 'confirm' ? 'adminConfirmPreview' : 'adminRejectPreview', {
+        targetField: action.angle ? 'meshImages' : 'mesh',
+        ...(action.angle && { angle: action.angle }),
+        expectedStoragePath: action.expectedStoragePath,
+      });
+  }
+}
+
+export function useAdminPipelineRegeneration(pipeline: AdminPipeline, refresh: () => void) {
+  const [submitting, setSubmitting] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const inFlight = useRef(false);
+  const { id, adminPreview } = pipeline;
+  const processing = adminPreview?.taskStatus === 'pending' || adminPreview?.taskStatus === 'processing';
+
+  // The list owns the signed preview URLs. Refresh the current page after a
+  // mutation instead of maintaining a second, mutable copy in the dialog.
+  const submit = async (action: PreviewAction) => {
+    if (inFlight.current || processing || failed) return;
+    inFlight.current = true;
+    setSubmitting(true);
+    try {
+      await submitPreview(id, action);
+      refresh();
+    } catch (error) {
+      console.error('Admin preview request failed', error);
+      setFailed(true);
+    } finally {
+      inFlight.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  const reload = useCallback(() => {
+    setFailed(false);
+    refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!processing || failed) return;
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout>;
+
+    async function checkStatus() {
+      try {
+        if (!functions) throw new Error('Firebase not initialized');
+        const check = httpsCallable<{ pipelineId: string }, { success: boolean; status: string }>(
+          functions, 'adminCheckPreviewStatus'
+        );
+        const { data } = await check({ pipelineId: id });
+        if (disposed) return;
+        if (!data.success) throw new Error('Preview check failed');
+        if (data.status === 'processing') {
+          timer = setTimeout(checkStatus, 5000);
+        } else {
+          refresh();
+        }
+      } catch (error) {
+        if (disposed) return;
+        console.error('Unable to check admin preview', error);
+        setFailed(true);
+      }
+    }
+
+    timer = setTimeout(checkStatus, 5000);
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+    };
+  }, [id, adminPreview?.taskId, processing, failed, refresh]);
+
+  return { submitting, failed, processing, submit, reload };
 }
